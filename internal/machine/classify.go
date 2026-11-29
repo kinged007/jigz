@@ -71,9 +71,18 @@ var BuiltinCrash = regexp.MustCompile(`(?i)\bpanic:|\bfatal error\b|segmentation
 // check runs first.
 var BuiltinTransient = regexp.MustCompile(`(?i)timed? ?out|deadline exceeded|temporar\w+ (?:unavailable|failure|error)|connection (?:reset|refused|aborted|timed out)|network (?:unreachable|error|timed? ?out)|econnreset|econnrefused|etimedout|eai_again|socket hang up|\b50[234]\b|bad gateway|service unavailable`)
 
+// builtinCredentialUnverified matches the engine's own wording for an
+// agent session whose credential check failed, in its raw form and in
+// the sentence form of the run history. The cause that follows is
+// provider specific (a missing virtual key, a refused key), so the
+// wording alone marks the failure as an authentication problem.
+var builtinCredentialUnverified = regexp.MustCompile(`(?i)credential_unverified|could not confirm its credential`)
+
 // Classify names why one attempt failed from its stored error text.
 // Precedence is fixed: usage limit first (as in IsUnusable), then
-// missing model, CLI or version, authentication, crash, transient.
+// missing model, CLI or version, authentication, crash, transient, and
+// last the engine's credential-unverified wording, so that a crash or
+// network cause named after it still keeps its retry behaviour.
 // Anything matching nothing is unknown and keeps today's retry
 // behaviour without ever parking silently.
 func Classify(text string) FailureClass {
@@ -90,6 +99,8 @@ func Classify(text string) FailureClass {
 		return FailureCrash
 	case BuiltinTransient.MatchString(text):
 		return FailureTransient
+	case builtinCredentialUnverified.MatchString(text):
+		return FailureAuth
 	}
 	return FailureUnknown
 }
