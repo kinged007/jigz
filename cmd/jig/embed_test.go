@@ -310,7 +310,7 @@ func TestEnsureGitignoreKeepsConfigTrackable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"data/", "logs/", "workspaces/", ".env.loop*", "*.log", "*.db"} {
+	for _, want := range []string{".*", "data/", "logs/", "workspaces/", "*.log", "*.db"} {
 		if !strings.Contains(string(raw), want+"\n") {
 			t.Errorf(".jigz/.gitignore lacks %q:\n%s", want, raw)
 		}
@@ -322,14 +322,21 @@ func TestEnsureGitignoreKeepsConfigTrackable(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, ".gitignore")); !os.IsNotExist(err) {
 		t.Error("setup wrote a .gitignore in the repository root")
 	}
-	// A hand edit survives the next setup.
+	// A hand edit survives the next setup. The dotfile pattern is the one
+	// line setup appends when it is missing, so an env file cannot be
+	// committed, and it is added only once.
 	edited := "# mine\ndata/\n"
 	os.WriteFile(filepath.Join(root, ".jigz", ".gitignore"), []byte(edited), 0o644)
 	if ensureGitignore(root) {
-		t.Error("ensureGitignore rewrote an existing file")
+		t.Error("ensureGitignore reported creating an existing file")
 	}
-	if raw, _ := os.ReadFile(filepath.Join(root, ".jigz", ".gitignore")); string(raw) != edited {
-		t.Errorf("hand edit was lost: %q", raw)
+	want := edited + ".*\n"
+	if raw, _ := os.ReadFile(filepath.Join(root, ".jigz", ".gitignore")); string(raw) != want {
+		t.Errorf("gitignore = %q, want the hand edit plus the dotfile pattern %q", raw, want)
+	}
+	ensureGitignore(root)
+	if raw, _ := os.ReadFile(filepath.Join(root, ".jigz", ".gitignore")); string(raw) != want {
+		t.Errorf("second run appended the dotfile pattern again: %q", raw)
 	}
 }
 

@@ -33,6 +33,9 @@ func runSetup(dir, repo string, asJSON, skipBuild bool) {
 	if err != nil {
 		fatal(err)
 	}
+	if err := loadRepoEnv(abs); err != nil {
+		fatal(err)
+	}
 	config.MigrateRepoDir(abs)
 	// Dogfooding is supported: setup runs in this checkout like any other
 	// repo. Everything it writes lands under .jigz/, where .jigz/.gitignore
@@ -447,6 +450,14 @@ func runSetupJSON(dir, repo string, skipBuild bool) {
 		}, err)
 		return
 	}
+	if err := loadRepoEnv(abs); err != nil {
+		printSetupJSONAndFatal(&setupResult{
+			Created: []setupCreated{}, Skipped: []setupSkipped{}, Removed: []string{},
+			SyncedLabels: []setupLabelResult{}, Warnings: []string{}, Errors: []string{},
+			Engine: setupEngineInfo{},
+		}, err)
+		return
+	}
 	config.MigrateRepoDir(abs)
 	res := &setupResult{
 		Created: []setupCreated{}, Skipped: []setupSkipped{}, Removed: []string{},
@@ -646,7 +657,20 @@ func writeIfMissingJSON(fsys fs.FS, dest, src, kind string, res *setupResult) {
 // owner may rely on it.
 func ensureGitignoreJSON(dir string, res *setupResult) {
 	path := filepath.Join(dir, ".jigz", ".gitignore")
-	if _, err := os.Stat(path); err == nil {
+	if raw, err := os.ReadFile(path); err == nil {
+		if !hasDotPattern(string(raw)) {
+			out := string(raw)
+			if out != "" && !strings.HasSuffix(out, "\n") {
+				out += "\n"
+			}
+			out += dotGitignore + "\n"
+			if err := os.WriteFile(path, []byte(out), 0o644); err != nil {
+				printSetupJSONAndFatal(res, fmt.Errorf("write %s: %w", path, err))
+				return
+			}
+			res.Created = append(res.Created, setupCreated{Path: path, Kind: "gitignore"})
+			return
+		}
 		res.Skipped = append(res.Skipped, setupSkipped{Path: path, Reason: "exists"})
 		return
 	}
@@ -659,6 +683,18 @@ func ensureGitignoreJSON(dir string, res *setupResult) {
 		return
 	}
 	res.Created = append(res.Created, setupCreated{Path: path, Kind: "gitignore"})
+}
+
+// hasDotPattern reports whether a .jigz/.gitignore body already covers the
+// dotfiles, as `.*`, `.*/` or `.env*` does.
+func hasDotPattern(body string) bool {
+	for _, line := range strings.Split(body, "\n") {
+		switch strings.TrimSpace(line) {
+		case ".*", ".env*", ".env.loop*":
+			return true
+		}
+	}
+	return false
 }
 
 // existingLabel is a label as GitHub currently has it.
@@ -709,22 +745,38 @@ var oldGitignoreEntries = []string{
 // config.yaml, workflows/ and scripts/ stay tracked, so a repo can commit
 // and share them.
 const gitignoreBody = `# Jigz run state. Config, workflows and scripts are tracked.
+.*
 data/
 logs/
 workspaces/
-.env.loop*
 *.log
 *.db
 `
 
+// dotGitignore is the pattern covering every dotfile inside .jigz/: the
+// generated env files, and a .env a repo puts there for its own secrets.
+const dotGitignore = ".*"
+
 // ensureGitignore writes <dir>/.jigz/.gitignore with the run-state entries
 // when it is missing, and never changes it afterwards: what a repository
-// tracks is the owner's decision, so a removed line stays removed. The
+// tracks is the owner's decision, so a removed line stays removed. One
+// exception is the dotfile pattern, which is appended when the file exists
+// without it so a generated env file never lands in a commit. The
 // repository's own .gitignore is not touched, so a `.jigz/` entry there is
 // left as the owner put it.
 func ensureGitignore(dir string) (created bool) {
 	path := filepath.Join(dir, ".jigz", ".gitignore")
-	if _, err := os.Stat(path); err == nil {
+	if raw, err := os.ReadFile(path); err == nil {
+		if !hasDotPattern(string(raw)) {
+			out := string(raw)
+			if out != "" && !strings.HasSuffix(out, "\n") {
+				out += "\n"
+			}
+			out += dotGitignore + "\n"
+			if err := os.WriteFile(path, []byte(out), 0o644); err != nil {
+				fatal(fmt.Errorf("write %s: %w", path, err))
+			}
+		}
 		return false
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
