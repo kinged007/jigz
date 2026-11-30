@@ -52,10 +52,12 @@ var profiles = []Profile{
 }
 
 // DefaultRepo and DefaultVersion are the engine target a config with no
-// engine section resolves to.
+// engine section resolves to: the repository's latest release, rendered
+// with the newest profile. LatestVersion is that newest profile's release.
 const (
 	DefaultRepo    = "kinged007/sortie"
-	DefaultVersion = "v1.31.0-pi.github-pr.1"
+	DefaultVersion = "latest"
+	LatestVersion  = "v1.31.0-pi.github-pr.1"
 )
 
 // MinVersion is the oldest release that starts a loop.
@@ -79,8 +81,8 @@ func ProfileFor(repo, version string) (Profile, string, error) {
 	if repo == "" {
 		repo = DefaultRepo
 	}
-	if version == "" {
-		version = DefaultVersion
+	if version == "" || version == DefaultVersion {
+		version = LatestVersion
 	}
 	for _, p := range profiles {
 		if p.Repo == repo && p.Version == version {

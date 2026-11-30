@@ -22,14 +22,15 @@ tracker.
 ## Quickstart
 
 ```sh
-# once per machine (macOS/Linux): installs jig to ~/.local/bin/jig
+# once per machine (macOS/Linux): installs jig and the engine to ~/.local/bin
 curl -sSL https://raw.githubusercontent.com/kinged007/jigz/main/install.sh | sh
 export GITHUB_TOKEN="ghp_..."   # or GH_TOKEN; needs Contents, Issues, Pull requests read/write
 
 cd your-repo
-jig setup     # writes .jigz/, generates the workflows, creates the labels in config.yaml, installs the engine
+jig setup     # writes .jigz/, generates the workflows, creates the labels, installs the engine
               # (jig setup --skip-build leaves out the workflows and labels)
 jig           # run every loop in the foreground (Ctrl-C stops all)
+jig update    # upgrade jig and everything setup installs, in one command
 ```
 
 Then, on GitHub: assign an issue to yourself and add the `agent:build` label.

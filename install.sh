@@ -13,8 +13,8 @@
 #
 # Requirements: curl, tar, and sha256sum or shasum. No Go toolchain.
 #
-# The engine is not installed here. `jig setup` downloads it, verifies it
-# against its own release, and links it onto PATH.
+# The engine is installed here too, from the release the jig binary tracks,
+# so a fresh install runs without a separate step.
 set -eu
 
 REPO="kinged007/jigz"
@@ -37,8 +37,8 @@ Usage:
 
 Requirements: curl, tar, and sha256sum or shasum. No Go toolchain.
 
-The engine is not installed here. `jig setup` downloads it, verifies it
-against its own release, and links it onto PATH.
+The engine the loops run is downloaded and verified against its own
+release, and linked onto PATH beside jig. `jig update` refreshes both.
 EOF
 }
 
@@ -195,9 +195,19 @@ case ":$PATH:" in
   *) echo ":: add to PATH: export PATH=\"$BIN_DIR:\$PATH\"" ;;
 esac
 
+# The engine is a separate release the jig binary tracks, so it is
+# downloaded here rather than on the first setup. It is a warning, not a
+# failure: jig runs without it until the download succeeds, and `jig setup`
+# or `jig update` tries again.
+echo ":: installing the engine ..."
+if "${BIN_DIR}/jig" --install-engine; then
+  echo ":: engine ready"
+else
+  echo ":: warning: the engine was not installed; run \`jig update\` to retry" >&2
+fi
+
 cat <<'EOF'
 :: next steps (run inside the target repo):
-     jig setup    # writes .jigz/config.yaml, creates labels,
-                  # installs the engine and links it onto PATH
+     jig setup    # writes .jigz/config.yaml, creates labels and prompts
      jig          # run every WORKFLOW.*.md loop (Ctrl-C stops all)
 EOF

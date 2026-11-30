@@ -26,12 +26,16 @@ func TestSetupSeedsLabelsIntoFreshConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cfg.Labels) != len(scaffoldLabels) {
-		t.Fatalf("labels = %d, want %d", len(cfg.Labels), len(scaffoldLabels))
+	if len(cfg.Labels) != 0 {
+		t.Fatalf("fresh config lists labels: %+v", cfg.Labels)
+	}
+	labels := setupLabels(cfg)
+	if len(labels) != len(scaffoldLabels) {
+		t.Fatalf("labels = %d, want %d", len(labels), len(scaffoldLabels))
 	}
 	for i, l := range scaffoldLabels {
-		if cfg.Labels[i] != l {
-			t.Errorf("label %d = %+v, want %+v", i, cfg.Labels[i], l)
+		if labels[i] != l {
+			t.Errorf("label %d = %+v, want %+v", i, labels[i], l)
 		}
 	}
 }
@@ -171,19 +175,6 @@ func captureStderr(t *testing.T, fn func()) string {
 	return string(out)
 }
 
-func TestWarnStalePrompts(t *testing.T) {
-	root := t.TempDir()
-	syncPrompts(root)
-	if got := captureStderr(t, func() { warnStalePrompts(root) }); got != "" {
-		t.Errorf("shipped prompts warned: %q", got)
-	}
-	os.WriteFile(filepath.Join(root, ".jigz", "workflows", "prompts", "build.md"), []byte("old\n"), 0o644)
-	got := captureStderr(t, func() { warnStalePrompts(root) })
-	if strings.Count(got, "note:") != 1 || !strings.Contains(got, "prompts/build.md") {
-		t.Errorf("message = %q", got)
-	}
-}
-
 // questionPrompts maps each prompt that may ask a question to the labels its
 // question blocks may name as resume.
 var questionPrompts = map[string][]string{
@@ -310,75 +301,49 @@ func withStdin(t *testing.T, input string, fn func()) {
 	fn()
 }
 
-func TestEnsureGitignoreIgnoresSortieWholesale(t *testing.T) {
+func TestEnsureGitignoreKeepsConfigTrackable(t *testing.T) {
 	root := t.TempDir()
-	// Fresh repo: .gitignore is created with the wholesale entry only.
-	ensureGitignore(root)
-	raw, _ := os.ReadFile(filepath.Join(root, ".gitignore"))
-	if !strings.Contains(string(raw), ".jigz/\n") {
-		t.Fatalf(".gitignore = %q, want wholesale .jigz/ entry", raw)
+	if !ensureGitignore(root) {
+		t.Fatal("no .jigz/.gitignore written")
 	}
-	for _, line := range strings.Split(string(raw), "\n") {
-		for _, e := range oldGitignoreEntries {
-			if strings.TrimSpace(line) == e {
-				t.Errorf(".gitignore still has granular entry %q", e)
-			}
+	raw, err := os.ReadFile(filepath.Join(root, ".jigz", ".gitignore"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"data/", "logs/", "workspaces/", ".env.loop*", "*.log", "*.db"} {
+		if !strings.Contains(string(raw), want+"\n") {
+			t.Errorf(".jigz/.gitignore lacks %q:\n%s", want, raw)
 		}
 	}
-	// Old granular scheme is migrated to wholesale on re-run.
-	os.WriteFile(filepath.Join(root, ".gitignore"),
-		[]byte("node_modules\n"+strings.Join(oldGitignoreEntries, "\n")+"\n"), 0o644)
-	ensureGitignore(root)
-	raw, _ = os.ReadFile(filepath.Join(root, ".gitignore"))
-	if !strings.Contains(string(raw), "node_modules\n") {
-		t.Errorf("existing entries lost: %q", raw)
+	if strings.Contains(string(raw), "workflows/") || strings.Contains(string(raw), "config.yaml") {
+		t.Errorf(".jigz/.gitignore hides files meant to be committed:\n%s", raw)
 	}
-	if !strings.Contains(string(raw), ".jigz/\n") {
-		t.Errorf("no wholesale entry after migration: %q", raw)
+	// The repository's own .gitignore is not created or changed.
+	if _, err := os.Stat(filepath.Join(root, ".gitignore")); !os.IsNotExist(err) {
+		t.Error("setup wrote a .gitignore in the repository root")
 	}
-	// Selective tracking (negations) is left alone; a missing db ignore
-	// is added, exactly once.
-	os.WriteFile(filepath.Join(root, ".gitignore"),
-		[]byte(".jigz/*\n!.jigz/config.yaml\n"), 0o644)
-	ensureGitignore(root)
-	raw, _ = os.ReadFile(filepath.Join(root, ".gitignore"))
-	if strings.Contains(string(raw), ".jigz/\n") {
-		t.Errorf("selective gitignore overwritten: %q", raw)
+	// A hand edit survives the next setup.
+	edited := "# mine\ndata/\n"
+	os.WriteFile(filepath.Join(root, ".jigz", ".gitignore"), []byte(edited), 0o644)
+	if ensureGitignore(root) {
+		t.Error("ensureGitignore rewrote an existing file")
 	}
-	const wantSelective = ".jigz/*\n!.jigz/config.yaml\njigz-*.db\n"
-	if string(raw) != wantSelective {
-		t.Errorf("selective gitignore = %q, want original lines plus one jigz-*.db", raw)
-	}
-	ensureGitignore(root)
-	if raw, _ = os.ReadFile(filepath.Join(root, ".gitignore")); string(raw) != wantSelective {
-		t.Errorf("second run changed the selective gitignore: %q", raw)
+	if raw, _ := os.ReadFile(filepath.Join(root, ".jigz", ".gitignore")); string(raw) != edited {
+		t.Errorf("hand edit was lost: %q", raw)
 	}
 }
 
-func TestEnsureGitignoreJSONAppendsDBIgnore(t *testing.T) {
+func TestEnsureGitignoreJSONReportsExisting(t *testing.T) {
 	root := t.TempDir()
-	path := filepath.Join(root, ".gitignore")
-	if err := os.WriteFile(path, []byte(".jigz/*\n!.jigz/config.yaml\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	const want = ".jigz/*\n!.jigz/config.yaml\njigz-*.db\n"
 	res := &setupResult{}
 	ensureGitignoreJSON(root, res)
-	raw, _ := os.ReadFile(path)
-	if string(raw) != want {
-		t.Errorf("selective gitignore = %q, want original lines plus one jigz-*.db", raw)
-	}
 	if len(res.Created) != 1 || res.Created[0].Kind != "gitignore" {
 		t.Errorf("created = %+v, want one gitignore entry", res.Created)
 	}
 	res = &setupResult{}
 	ensureGitignoreJSON(root, res)
-	raw, _ = os.ReadFile(path)
-	if string(raw) != want {
-		t.Errorf("second run changed the selective gitignore: %q", raw)
-	}
-	if len(res.Skipped) != 1 || res.Skipped[0].Reason != "selective-tracked" {
-		t.Errorf("skipped = %+v, want one selective-tracked entry", res.Skipped)
+	if len(res.Skipped) != 1 || res.Skipped[0].Reason != "exists" {
+		t.Errorf("skipped = %+v, want one exists entry", res.Skipped)
 	}
 	if len(res.Warnings) != 0 {
 		t.Errorf("warnings = %v, want none", res.Warnings)

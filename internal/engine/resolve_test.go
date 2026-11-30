@@ -92,7 +92,7 @@ func TestConfiguredValidation(t *testing.T) {
 		{name: "env repo traversal", repo: "owner/..", want: "JIG_ENGINE_REPO"},
 		{name: "env version", version: "1.2", want: "JIG_ENGINE_VERSION"},
 		{name: "file repo", yaml: "engine:\n  repo: a/b/c\n", want: "engine.repo"},
-		{name: "file version", yaml: "engine:\n  version: latest\n", want: "engine.version"},
+		{name: "file version", yaml: "engine:\n  version: 1.2\n", want: "engine.version"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -147,25 +147,26 @@ func TestInstalledMatchesRepositoryAndVersion(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(share, "sortie-1.29.0"), []byte("x"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if got := Installed([]string{share}, want); got != "" {
+	if got := Installed([]string{share}, want, true); got != "" {
 		t.Errorf("Installed = %q, want none: only other repositories, versions and the unqualified name exist", got)
 	}
 	if err := os.WriteFile(want.CachePath(share), []byte("x"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if got := Installed([]string{share}, want); got != want.CachePath(share) {
+	if got := Installed([]string{share}, want, true); got != want.CachePath(share) {
 		t.Errorf("Installed = %q, want %q", got, want.CachePath(share))
 	}
 	link := want.CachePath(share) + ".link"
 	os.Symlink(want.CachePath(share), link)
 	os.Remove(want.CachePath(share))
-	if got := Installed([]string{share}, want); got != "" {
+	if got := Installed([]string{share}, want, true); got != "" {
 		t.Errorf("Installed = %q, want none for a symlink", got)
 	}
 }
 
 func TestResolveInstalledBeatsPATH(t *testing.T) {
 	isolate(t)
+	t.Setenv("JIG_ENGINE_VERSION", "v1.31.0-pi.github-pr.1")
 	calls := 0
 	stubDownload(t, func(Spec) (string, error) { calls++; return "", errors.New("must not download") })
 	pathEngine(t)
