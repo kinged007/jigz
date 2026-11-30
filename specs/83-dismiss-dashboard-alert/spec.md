@@ -76,7 +76,7 @@ A person dismissed an alert and later wants it back (conditions changed, or the 
 - Dismiss and restore submitted at the same time for one occurrence: one wins deterministically; the record ends hidden or restored, never duplicated or corrupt.
 - Restore of an occurrence whose cause already cleared: nothing is shown; the withdrawal of the dismissal is still recorded.
 - Message text changes while the occurrence is unchanged (for example a disk percentage moving within the same continuous warning run): identity follows the occurrence time, so the dismissal still applies.
-- A failure streak continues with further failures after a dismissal: whether the person is re-alerted follows the FR-006 decision.
+- A failure streak continues with further failures after a dismissal: no re-alert while the same streak continues; only a new streak after a success alerts again (per FR-006).
 - A dismissed warning flapping exactly at the threshold: each clear-then-return cycle observed by the background pass is a new occurrence and is shown.
 - Two dashboards on one machine: each keeps its own dismissal set; dismissing on one does not hide the alert on the other.
 - Dashboard served on a non-loopback address: dismissal is reachable by anyone who can reach the dashboard; this is documented, not prevented.
