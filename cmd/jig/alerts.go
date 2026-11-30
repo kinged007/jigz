@@ -174,24 +174,26 @@ func loopDBAlerts(l rollup.Loop) []alert {
 func heldAlerts(l rollup.Loop, budget, parked []rollup.Held) []alert {
 	var out []alert
 	for _, q := range []struct {
-		items      []rollup.Held
-		kind, what string
+		items              []rollup.Held
+		kind, what, anchor string
 	}{
-		{budget, "Budget hold", "held by the budget"},
-		{parked, "Parked issue", "parked"},
+		{budget, "Budget hold", "held by the budget", "budget"},
+		{parked, "Parked issue", "parked", "parked"},
 	} {
 		items := slices.Clone(q.items)
 		slices.SortFunc(items, func(a, b rollup.Held) int { return strings.Compare(a.ID, b.ID) })
 		var parts []string
 		for _, h := range items {
-			item := "#" + h.ID
+			item := h.Label()
 			if h.Reason != "" {
 				item += " (" + trunc(h.Reason, 80) + ")"
 			}
 			parts = append(parts, item)
 		}
 		if len(parts) > 0 {
-			out = append(out, alert{"warn", q.kind, fmt.Sprintf("%s/%s: %s %s", l.Repo, l.Loop, q.what, strings.Join(parts, ", ")), "/projects/" + l.Repo})
+			msg := fmt.Sprintf("%s/%s: %s %s (see Held below)", l.Repo, l.Loop, q.what, strings.Join(parts, ", "))
+			href := "/projects/" + l.Repo + "#held-" + l.Loop + "-" + q.anchor
+			out = append(out, alert{"warn", q.kind, msg, href})
 		}
 	}
 	return out

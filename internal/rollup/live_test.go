@@ -46,10 +46,10 @@ func TestLoopReadsRetriesAndHoldsFromTheDatabase(t *testing.T) {
 	if l.Retrying != 1 {
 		t.Errorf("retrying = %d, want the 1 retry_entries row", l.Retrying)
 	}
-	if len(l.Parked) != 1 || l.Parked[0] != (Held{"13", "handoff absence"}) {
+	if len(l.Parked) != 1 || l.Parked[0] != (Held{ID: "13", Reason: "handoff absence", DisplayID: "acme/app#13", HeldAt: "2026-10-13T16:04:12Z"}) {
 		t.Errorf("parked = %+v", l.Parked)
 	}
-	if len(l.BudgetHeld) != 1 || l.BudgetHeld[0] != (Held{"20", "period token cap reached"}) {
+	if len(l.BudgetHeld) != 1 || l.BudgetHeld[0] != (Held{ID: "20", Reason: "period token cap reached", HeldAt: "2026-10-14T09:30:00Z"}) {
 		t.Errorf("budget held = %+v", l.BudgetHeld)
 	}
 }

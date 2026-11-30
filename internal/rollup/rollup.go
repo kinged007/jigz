@@ -80,10 +80,24 @@ type Loop struct {
 	BudgetHeld []Held `json:"-"`
 }
 
-// Held is one issue the engine keeps out of dispatch, with the reason.
+// Held is one issue the engine keeps out of dispatch, with the reason,
+// the human-readable identifier when the engine records one, and when
+// the hold started. DisplayID and HeldAt are empty when the engine
+// database predates those columns; Label falls back to the issue id.
 type Held struct {
-	ID     string
-	Reason string
+	ID        string
+	Reason    string
+	DisplayID string
+	HeldAt    string
+}
+
+// Label is the identifier the dashboard shows: the engine's display
+// identifier, falling back to #id.
+func (h Held) Label() string {
+	if h.DisplayID != "" {
+		return h.DisplayID
+	}
+	return "#" + h.ID
 }
 
 // Repo is one repository's totals across its loops.
@@ -383,20 +397,45 @@ func (l *Loop) readHeld(db *sql.DB, schema Schema) {
 	if schema.Has("retry_entries") {
 		_ = db.QueryRow(`SELECT COUNT(*) FROM retry_entries`).Scan(&l.Retrying)
 	}
-	for i, table := range []string{"budget_hold_notices", "parked_issues"} {
-		if !schema.Has(table) {
+	for _, t := range []struct {
+		table, date string
+		budget      bool
+	}{
+		{"budget_hold_notices", "noticed_at", true},
+		{"parked_issues", "parked_at", false},
+	} {
+		if !schema.Has(t.table) {
 			continue
 		}
-		rows, err := db.Query("SELECT issue_id, reason FROM " + table + " ORDER BY issue_id")
+		cols := columns(db, t.table)
+		sel := "issue_id, reason"
+		wantDisplay := cols["display_id"]
+		wantDate := cols[t.date]
+		if wantDisplay {
+			sel += ", display_id"
+		}
+		if wantDate {
+			sel += ", " + t.date
+		}
+		rows, err := db.Query("SELECT " + sel + " FROM " + t.table + " ORDER BY issue_id")
 		if err != nil {
 			continue
 		}
 		for rows.Next() {
 			var h Held
-			var reason sql.NullString
-			if rows.Scan(&h.ID, &reason) == nil {
+			var reason, display, heldAt sql.NullString
+			args := []any{&h.ID, &reason}
+			if wantDisplay {
+				args = append(args, &display)
+			}
+			if wantDate {
+				args = append(args, &heldAt)
+			}
+			if rows.Scan(args...) == nil {
 				h.Reason = reason.String
-				if i == 0 {
+				h.DisplayID = display.String
+				h.HeldAt = heldAt.String
+				if t.budget {
 					l.BudgetHeld = append(l.BudgetHeld, h)
 				} else {
 					l.Parked = append(l.Parked, h)
