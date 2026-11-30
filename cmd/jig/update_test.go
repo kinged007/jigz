@@ -130,6 +130,28 @@ func TestReplaceSelfKeepsTheOldBinaryUntilTheRename(t *testing.T) {
 	}
 }
 
+// GoReleaser stamps main.version without the tag's "v", so a binary from
+// v9.9.9 reports "9.9.9". Comparing the raw strings made every update
+// re-download and overwrite the same release.
+func TestSameVersionIgnoresTheTagPrefix(t *testing.T) {
+	cases := []struct {
+		running, tag string
+		want         bool
+	}{
+		{"9.9.9", "v9.9.9", true},
+		{"v9.9.9", "v9.9.9", true},
+		{"9.9.9", "v9.9.10", false},
+		{"dev", "v9.9.9", false},
+		{"", "v9.9.9", false},
+		{"9.9.9", "", false},
+	}
+	for _, tc := range cases {
+		if got := sameVersion(tc.running, tc.tag); got != tc.want {
+			t.Errorf("sameVersion(%q, %q) = %v, want %v", tc.running, tc.tag, got, tc.want)
+		}
+	}
+}
+
 // update leaves a repository that never ran setup alone: its config is
 // what setup writes, and an update is not a first run.
 func TestUpdateSkipsRootsWithoutConfig(t *testing.T) {

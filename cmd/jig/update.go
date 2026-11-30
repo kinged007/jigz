@@ -76,7 +76,7 @@ func updateTool() error {
 	}
 	defer os.Remove(src.Path)
 
-	if src.Tag == version && version != "dev" {
+	if sameVersion(version, src.Tag) {
 		fmt.Println("jig", version, "is the latest release")
 		return nil
 	}
@@ -90,6 +90,16 @@ func updateTool() error {
 	}
 	fmt.Println("updated", self, "to", src.Tag)
 	return nil
+}
+
+// sameVersion reports whether a running binary is the tag's release.
+// GoReleaser stamps main.version without the tag's leading "v", so the
+// two spellings describe one release and updating again must not happen.
+func sameVersion(running, tag string) bool {
+	if running == "" || running == "dev" || tag == "" {
+		return false
+	}
+	return strings.TrimPrefix(running, "v") == strings.TrimPrefix(tag, "v")
 }
 
 // replaceSelf moves bin over self. The old binary is left in place until
