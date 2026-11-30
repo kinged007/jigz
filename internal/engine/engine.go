@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kinged007/jigz/internal/dirs"
@@ -29,7 +31,9 @@ const (
 	DefaultRepo = "kinged007/sortie"
 	// DefaultTag is the engine release the workflows are written for. The
 	// version in asset and cache names is the tag without its leading "v".
-	DefaultTag = "v1.31.0-pi.github-pr.1"
+	// "latest" resolves the repository's latest release, which is how an
+	// engine upgrade reaches an existing install.
+	DefaultTag = "latest"
 	Binary     = "sortie"
 	// maxEngineBytes caps what a release archive may expand to, so a
 	// corrupt or hostile download cannot fill the disk.
@@ -44,13 +48,26 @@ var engineHTTP = &http.Client{Timeout: engineHTTPTimeout}
 // Windows releases ship a .zip, which nothing here unpacks.
 var supportedTargets = []string{"darwin/amd64", "darwin/arm64", "linux/amd64", "linux/arm64"}
 
-// AssetName is the release asset holding the engine for one target.
+// AssetName is the release asset holding the engine for one target. The
+// name is the engine's own release layout (sortie_<ver>_<os>_<arch>.tar.gz)
+// and, failing that, the jigz layout (jig_<ver>_<os>_<arch>), which carries
+// the engine beside the tool, so either repository shape installs.
 func AssetName(goos, goarch, version string) (string, error) {
 	target := goos + "/" + goarch
 	if !slices.Contains(supportedTargets, target) {
 		return "", fmt.Errorf("no engine release for %s (supported: %s)", target, strings.Join(supportedTargets, ", "))
 	}
 	return fmt.Sprintf("%s_%s_%s_%s.tar.gz", Binary, version, goos, goarch), nil
+}
+
+// assetNames lists every archive name a release may use for one target,
+// in order of preference.
+func assetNames(goos, goarch, version string) ([]string, error) {
+	first, err := AssetName(goos, goarch, version)
+	if err != nil {
+		return nil, err
+	}
+	return []string{first, fmt.Sprintf("jig_%s_%s_%s.tar.gz", version, goos, goarch)}, nil
 }
 
 // CachePath is the file holding the engine for one repository and
@@ -75,12 +92,20 @@ func DataDir() string {
 // releaseBase is the download root for one engine release. It is a
 // variable so tests can point it at a stub server.
 var releaseBase = func(repo, version string) string {
-	return fmt.Sprintf("https://github.com/%s/releases/download/v%s", repo, version)
+	return fmt.Sprintf("https://github.com/%s/releases/download/%s", repo, version)
+}
+
+// latestAPI is the root of the release lookup. It is a variable so tests
+// can point it at a stub server.
+var latestAPI = func(repo string) string {
+	return "https://api.github.com/repos/" + repo + "/releases/latest"
 }
 
 // Ensure returns a path to the engine for spec, downloading it when it is
 // not cached. A freshly installed engine is also linked onto PATH, so a
-// bare `sortie` works in any new shell.
+// bare `sortie` works in any new shell. A spec whose tag is "latest"
+// resolves to the release the repository currently marks latest, so the
+// engine follows the repository instead of a pin inside the binary.
 func Ensure(spec Spec) (string, error) {
 	bin, err := Fetch(spec)
 	if err != nil {
@@ -95,6 +120,10 @@ func Ensure(spec Spec) (string, error) {
 // the directory is the user's own, so re-verifying would cost a network round
 // trip on every start.
 func Fetch(spec Spec) (string, error) {
+	spec, err := ResolveTag(spec)
+	if err != nil {
+		return "", err
+	}
 	dest := spec.CachePath(DataDir())
 	if fi, err := os.Stat(dest); err == nil && fi.Mode().IsRegular() && fi.Mode().Perm()&0o111 != 0 {
 		return dest, nil
@@ -110,18 +139,94 @@ func Fetch(spec Spec) (string, error) {
 	return dest, extractEngine(archive, dest)
 }
 
+// ResolveTag replaces a "latest" tag with the release tag the repository
+// marks latest. Any other tag is returned unchanged, so a pinned engine
+// never costs a network round trip. A resolved repository is remembered
+// for the life of the process, so the many callers of the run path make
+// one request.
+func ResolveTag(spec Spec) (Spec, error) {
+	if spec.Tag != "latest" {
+		return spec, nil
+	}
+	latestMu.Lock()
+	defer latestMu.Unlock()
+	if tag, ok := latestTags[spec.Repo]; ok {
+		spec.Tag = tag
+		return spec, nil
+	}
+	tag, err := latestTag(spec.Repo)
+	if err != nil {
+		return spec, err
+	}
+	if latestTags == nil {
+		latestTags = map[string]string{}
+	}
+	latestTags[spec.Repo] = tag
+	spec.Tag = tag
+	return spec, nil
+}
+
+var (
+	latestMu   sync.Mutex
+	latestTags = map[string]string{}
+)
+
+// latestTag asks the GitHub API for the latest release tag of repo. A
+// repository whose latest release is a pre-release answers 404, which is
+// reported as is: the release is missing, not the network.
+func latestTag(repo string) (string, error) {
+	url := latestAPI(repo)
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	if tok := githubToken(); tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	resp, err := engineHTTP.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("fetch %s: %w", url, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("fetch %s: %s", url, resp.Status)
+	}
+	var body struct {
+		TagName string `json:"tag_name"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&body); err != nil {
+		return "", fmt.Errorf("read %s: %w", url, err)
+	}
+	if body.TagName == "" {
+		return "", fmt.Errorf("%s names no release tag", url)
+	}
+	return body.TagName, nil
+}
+
+// githubToken is the first token of the chain the loops authenticate
+// with, so a private repository's release resolves for a user who set one.
+func githubToken() string {
+	for _, k := range []string{"JIG_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"} {
+		if v := os.Getenv(k); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
 // downloadEngine fetches the release archive into a temp file, verified
 // against the release's checksums.txt, and returns the archive path.
 func downloadEngine(spec Spec) (string, error) {
 	url := os.Getenv("JIG_ENGINE_URL")
 	want := strings.ToLower(os.Getenv("JIG_ENGINE_SHA256"))
 	if url == "" {
-		asset, err := AssetName(runtime.GOOS, runtime.GOARCH, spec.Version())
+		names, err := assetNames(runtime.GOOS, runtime.GOARCH, spec.Version())
 		if err != nil {
 			return "", err
 		}
-		base := releaseBase(spec.Repo, spec.Version())
-		sum, err := releaseChecksum(base, asset)
+		base := releaseBase(spec.Repo, spec.Tag)
+		asset, sum, err := releasedAsset(base, names)
 		if err != nil {
 			return "", err
 		}
@@ -132,54 +237,144 @@ func downloadEngine(spec Spec) (string, error) {
 	return fetchVerified(url, want)
 }
 
+// SetReleaseBaseForTest points the release download and lookup at a stub
+// server and returns the restore function. It is exported for the update
+// tests, which fetch the jig binary's own release.
+func SetReleaseBaseForTest(base func(repo, tag string) string, latest string) (restore func()) {
+	oldBase, oldLatest := releaseBase, latestAPI
+	releaseBase = base
+	latestAPI = func(string) string { return latest }
+	return func() { releaseBase, latestAPI = oldBase, oldLatest }
+}
+
+// FetchToolArchive is the jig binary's release archive: the latest release
+// of repo, or the release named by tag, downloaded and verified against
+// that release's checksums.txt. The caller removes the file.
+func FetchToolArchive(repo, tag string) (ToolArchive, error) {
+	if tag == "latest" {
+		resolved, err := latestTag(repo)
+		if err != nil {
+			return ToolArchive{}, err
+		}
+		tag = resolved
+	}
+	version := strings.TrimPrefix(tag, "v")
+	names, err := toolAssetNames(runtime.GOOS, runtime.GOARCH, version)
+	if err != nil {
+		return ToolArchive{}, err
+	}
+	base := releaseBase(repo, tag)
+	asset, sum, err := releasedAsset(base, names)
+	if err != nil {
+		return ToolArchive{}, err
+	}
+	path, err := fetchVerified(base+"/"+asset, sum)
+	if err != nil {
+		return ToolArchive{}, err
+	}
+	return ToolArchive{Path: path, Tag: tag}, nil
+}
+
+// ToolArchive is one downloaded release archive of the jig binary.
+type ToolArchive struct {
+	Path string
+	Tag  string
+}
+
+// toolAssetNames lists the archive names a jigz release may use for one
+// target: the current jig_<ver>_<os>_<arch>, then the pre-rename
+// sortie-loop_ name every release up to v0.4.0 shipped under.
+func toolAssetNames(goos, goarch, version string) ([]string, error) {
+	if !slices.Contains(supportedTargets, goos+"/"+goarch) {
+		return nil, fmt.Errorf("no release for %s/%s (supported: %s)", goos, goarch, strings.Join(supportedTargets, ", "))
+	}
+	return []string{
+		fmt.Sprintf("jig_%s_%s_%s.tar.gz", version, goos, goarch),
+		fmt.Sprintf("sortie-loop_%s_%s_%s.tar.gz", version, goos, goarch),
+	}, nil
+}
+
+// releasedAsset picks the archive of a release for one target: the first
+// candidate name the release's checksums.txt lists, so a release that does
+// not use the engine's own asset layout still installs. It returns the
+// name and the digest to verify it against.
+func releasedAsset(base string, names []string) (string, string, error) {
+	sums, err := releaseChecksums(base)
+	if err != nil {
+		return "", "", err
+	}
+	for _, name := range names {
+		if sum, ok := sums[name]; ok {
+			if len(sum) != sha256.Size*2 {
+				return "", "", fmt.Errorf("%s/checksums.txt: %q is not a sha256 digest", base, sum)
+			}
+			return name, sum, nil
+		}
+	}
+	return "", "", fmt.Errorf("%s/checksums.txt lists none of %s; refusing to install an unverifiable engine", base, strings.Join(names, ", "))
+}
+
 // releaseHint turns a missing checksums.txt into something the user
-// can act on. A release published by hand — one bare binary named
-// sortie-linux-amd64 and nothing else — is the shape the fork currently
-// has, and "404 Not Found" alone sends people looking for a network
-// problem that is not there.
+// can act on. A release published by hand — one bare binary and nothing
+// else — has no checksums.txt, and "404 Not Found" alone sends people
+// looking for a network problem that is not there.
 func releaseHint(spec Spec, err error) string {
-	repo, version := spec.Repo, spec.Version()
+	repo := spec.Repo
 	if !strings.Contains(err.Error(), "checksums.txt") {
 		return ""
 	}
-	asset, aerr := AssetName(runtime.GOOS, runtime.GOARCH, version)
+	asset, aerr := AssetName(runtime.GOOS, runtime.GOARCH, spec.Version())
 	if aerr != nil {
-		asset = "sortie_" + version + "_" + runtime.GOOS + "_" + runtime.GOARCH + ".tar.gz"
+		asset = "sortie_" + spec.Version() + "_" + runtime.GOOS + "_" + runtime.GOARCH + ".tar.gz"
 	}
 	return fmt.Sprintf(`; %s release %s has no checksums.txt, so its engine cannot be verified.
   It needs %s and checksums.txt, which a GoReleaser release produces.
   Meanwhile: build the engine from source and point JIG_ENGINE_BIN at it, or set
   JIG_ENGINE_URL and JIG_ENGINE_SHA256 to fetch a verified archive.`,
-		repo, version, asset)
+		repo, spec.Tag, asset)
 }
 
-// releaseChecksum reads one asset's sha256 out of a release's
-// checksums.txt, whose lines are "<hex>  <name>".
-func releaseChecksum(base, asset string) (string, error) {
+// releaseChecksums reads a release's checksums.txt, whose lines are
+// "<hex>  <name>", as name to digest.
+func releaseChecksums(base string) (map[string]string, error) {
 	url := base + "/checksums.txt"
 	resp, err := engineHTTP.Get(url)
 	if err != nil {
-		return "", fmt.Errorf("fetch %s: %w", url, err)
+		return nil, fmt.Errorf("fetch %s: %w", url, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("fetch %s: %s", url, resp.Status)
+		return nil, fmt.Errorf("fetch %s: %s", url, resp.Status)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return "", fmt.Errorf("read %s: %w", url, err)
+		return nil, fmt.Errorf("read %s: %w", url, err)
 	}
+	sums := map[string]string{}
 	for _, line := range strings.Split(string(body), "\n") {
 		fields := strings.Fields(line)
-		if len(fields) < 2 || fields[1] != asset {
-			continue
+		if len(fields) >= 2 {
+			sums[fields[1]] = fields[0]
 		}
-		if len(fields[0]) != sha256.Size*2 {
-			return "", fmt.Errorf("%s: %q is not a sha256 digest", url, fields[0])
-		}
-		return fields[0], nil
 	}
-	return "", fmt.Errorf("%s lists no %s; refusing to install an unverifiable engine", url, asset)
+	return sums, nil
+}
+
+// releaseChecksum reads one asset's sha256 out of a release's
+// checksums.txt. A name the file does not list is an error, not a skip.
+func releaseChecksum(base, asset string) (string, error) {
+	sums, err := releaseChecksums(base)
+	if err != nil {
+		return "", err
+	}
+	sum, ok := sums[asset]
+	if !ok {
+		return "", fmt.Errorf("%s/checksums.txt lists no %s; refusing to install an unverifiable engine", base, asset)
+	}
+	if len(sum) != sha256.Size*2 {
+		return "", fmt.Errorf("%s/checksums.txt: %q is not a sha256 digest", base, sum)
+	}
+	return sum, nil
 }
 
 // fetchVerified streams url into a temp file, hashing as it goes, and
@@ -257,21 +452,27 @@ func extractEngine(archivePath, dest string) error {
 
 // engineEntry reports whether a tar header names the engine binary.
 // GoReleaser produces two shapes depending on its archive config: a flat
-// archive with `sortie` at the root, and one wrapped in a per-platform
-// directory (`linux_amd64/sortie`). Both are accepted. A deeper path or
-// a traversal segment is not, so a tampered archive cannot reach the
-// match through `../../sortie` or `a/b/sortie`.
+// archive with the binary at the root, and one wrapped in a per-platform
+// directory (`linux_amd64/sortie`). The name is the engine's (`sortie`), or
+// `jig` when the binary comes from a jigz release that carries the engine
+// beside the tool. Both are accepted. A deeper path or a traversal segment
+// is not, so a tampered archive cannot reach the match through
+// `../../sortie` or `a/b/sortie`.
 //
 // The archive is already digest-verified before it gets here, so this
 // locates the file rather than establishing trust; it does not need to be
 // strict enough to reject every name a real release would never use.
 func engineEntry(name string) bool {
-	if name == Binary {
-		return true
+	for _, base := range []string{Binary, "jig"} {
+		if name == base {
+			return true
+		}
+		dir, file, ok := strings.Cut(name, "/")
+		if ok && file == base && dir != "" && dir != "." && dir != ".." && !strings.ContainsAny(dir, `/\`) {
+			return true
+		}
 	}
-	dir, file, ok := strings.Cut(name, "/")
-	return ok && file == Binary && dir != "" && dir != "." && dir != ".." &&
-		!strings.ContainsAny(dir, `/\`)
+	return false
 }
 
 // copyEngineEntry finds the engine in the archive and copies it to w.

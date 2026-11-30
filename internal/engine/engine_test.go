@@ -146,6 +146,93 @@ func TestExtractEngine(t *testing.T) {
 	}
 }
 
+// A tracked release asks the repository which release is latest, so an
+// upgrade reaches an existing install. The lookup is remembered, so the
+// many callers of the run path make one request.
+func TestResolveTagFollowsLatest(t *testing.T) {
+	isolate(t)
+	var calls int
+	mux := http.NewServeMux()
+	mux.HandleFunc("/latest", func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		fmt.Fprintf(w, `{"tag_name":"v9.9.9"}`)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	restoreLatest := latestAPI
+	latestAPI = func(string) string { return srv.URL + "/latest" }
+	defer func() { latestAPI = restoreLatest }()
+	latestMu.Lock()
+	latestTags = map[string]string{}
+	latestMu.Unlock()
+
+	got, err := ResolveTag(Spec{"owner/engine", "latest"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Tag != "v9.9.9" {
+		t.Errorf("tag = %q, want v9.9.9", got.Tag)
+	}
+	if _, err := ResolveTag(Spec{"owner/engine", "latest"}); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 {
+		t.Errorf("release lookup ran %d times, want 1", calls)
+	}
+	// A pinned release never looks it up.
+	if _, err := ResolveTag(Spec{"owner/engine", "v1.2.3"}); err != nil || calls != 1 {
+		t.Errorf("pinned release looked up latest: %v (calls=%d)", err, calls)
+	}
+}
+
+// A jigz release carries the engine beside the tool, so its asset layout
+// is accepted and its binary is found in the archive.
+func TestEngineFromJigzReleaseLayout(t *testing.T) {
+	engineBytes := []byte("#!/bin/sh\necho engine\n")
+	archive := tarGz(t, map[string][]byte{
+		"linux_amd64/jig": engineBytes,
+	})
+	sum := sha256.Sum256(archive)
+	asset, err := assetNames("linux", "amd64", "2.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if asset[1] != "jig_2.0.0_linux_amd64.tar.gz" {
+		t.Fatalf("fallback asset = %q, want the jigz layout", asset[1])
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v2.0.0/checksums.txt", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, "%s  %s\n", hex.EncodeToString(sum[:]), asset[1])
+	})
+	mux.HandleFunc("/v2.0.0/"+asset[1], func(w http.ResponseWriter, r *http.Request) {
+		w.Write(archive)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	orig := releaseBase
+	releaseBase = func(_, _ string) string { return srv.URL + "/v2.0.0" }
+	defer func() { releaseBase = orig }()
+	isolate(t)
+	t.Setenv("JIG_ENGINE_URL", "")
+	t.Setenv("JIG_ENGINE_SHA256", "")
+
+	spec := Spec{"owner/engine", "v2.0.0"}
+	if asset[0] != "sortie_2.0.0_linux_amd64.tar.gz" {
+		t.Fatalf("preferred asset = %q", asset[0])
+	}
+	// The preferred name is absent, so the jigz name is used and its jig
+	// entry is extracted as the engine.
+	got, err := Fetch(spec)
+	if err != nil {
+		t.Skipf("this build runs on %s/%s: %v", runtime.GOOS, runtime.GOARCH, err)
+	}
+	defer os.Remove(got)
+	raw, err := os.ReadFile(got)
+	if err != nil || !bytes.Equal(raw, engineBytes) {
+		t.Errorf("engine = %q, %v; want the archive's jig entry", raw, err)
+	}
+}
+
 // Only the `sortie` entry is read, so an archive that tries to place a
 // file elsewhere writes nothing outside the destination.
 func TestExtractEngineIgnoresForeignEntries(t *testing.T) {

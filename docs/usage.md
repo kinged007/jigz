@@ -3,10 +3,11 @@
 ```sh
 cd your-repo
 jig setup    # writes .jigz/config.yaml when missing, generates the workflow
-             # files from it, updates .gitignore, creates the labels listed in
-             # it, and installs the engine
+             # files from it, writes .jigz/.gitignore, creates the labels and
+             # installs the engine
 jig          # run every WORKFLOW.*.md loop in the foreground (Ctrl-C stops all)
 jig start    # the same run in the background
+jig update   # replace the binary with the latest release and run setup here
 ```
 
 `setup` detects `owner/name` from the git `origin` remote
@@ -29,23 +30,34 @@ in time, it prints the last log lines and exits non-zero. Stop the run with
 
 `jig --help` lists every command in groups: Run, Control (`stop`, `restart`,
 `status`, `wake`, `pause`, `resume`, `budget override`, `reload`, `cleanup`,
-`validate`), Setup (`setup`), run options (`--host`, `--dashboard-port`,
-`--no-dashboard`, `--unite`) and Other (`--version`, `--dump-version`).
+`validate`), Setup (`update`, `setup`), run options (`--host`,
+`--dashboard-port`, `--no-dashboard`, `--unite`) and Other (`--version`,
+`--dump-version`).
+
+`jig update [repo-root...]` replaces the running binary with the latest
+release and then runs setup on each repo root named, or on the current
+directory. A root without `.jigz/config.yaml` is skipped with a note, so
+an update never creates a first-time setup. Everything setup writes — the
+engine, missing prompts, generated workflow documents, `.jigz/.gitignore`
+and the labels — is brought up to date in the same command.
 
 `setup` reads `.jigz/config.yaml`, generates the workflow files from its
-work entries and creates the labels listed under `labels:`. It writes the
-config, the prompts and the cleanup script only when they
-are missing and never overwrites them. It confirms before changing a label
-whose colour or description differs from the config; answer `y` to update
-one label, `n` to keep it, or `a` (or `all`) to update it and every later
-differing label without asking again. It loads and validates
-the config before it writes anything derived from it.
+work entries and creates the built-in labels plus any listed under
+`labels:`. It writes the config, the prompts, the cleanup script and
+`.jigz/.gitignore` only when they are missing and never overwrites them.
+It confirms before changing a label whose colour or description differs
+from the config; answer `y` to update one label, `n` to keep it, or `a`
+(or `all`) to update it and every later differing label without asking
+again. It loads and validates the config before it writes anything derived
+from it. Importantly, it does not report a missing shipped file or an
+extra one: a prompt or workflow that is present is kept as it is, and one
+that is missing is written from the shipped copy.
 
 `jig setup --skip-build` does everything except generating the workflow
 files and creating or updating the labels: it still writes the missing
-config, prompts and cleanup script, updates `.gitignore`,
-creates the data directory and `machine.yaml`, and still fails on an invalid
-config. It works with `--json` too.
+config, prompts, cleanup script and `.jigz/.gitignore`, creates the data
+directory and `machine.yaml`, and still fails on an invalid config. It
+works with `--json` too.
 
 `jig status [--json] [repo-root]` reports the run serving the
 repo-root: version, pid, state, and per workflow its state (`running`,

@@ -1474,12 +1474,17 @@ func acceptanceEngine(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if spec.Tag == "latest" {
+		if spec, err = engine.ResolveTag(spec); err != nil {
+			t.Fatalf("resolve the latest engine release: %v", err)
+		}
+	}
 	var bin string
 	switch {
 	case os.Getenv("JIG_ENGINE_BIN") != "":
 		bin = os.Getenv("JIG_ENGINE_BIN")
-	case engine.Installed(engine.ShareDirs(), spec) != "":
-		bin = engine.Installed(engine.ShareDirs(), spec)
+	case engine.Installed(engine.ShareDirs(), spec, true) != "":
+		bin = engine.Installed(engine.ShareDirs(), spec, true)
 	default:
 		p, err := engine.Fetch(spec)
 		if err != nil {

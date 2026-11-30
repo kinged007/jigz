@@ -81,7 +81,7 @@ func run() error {
 		return fmt.Errorf("usage: schemagen -engine <repo>@<tag> [-out dir]")
 	}
 	spec := engine.Spec{Repo: repo, Tag: tag}
-	bin := engine.Installed(engine.ShareDirs(), spec)
+	bin := engine.Installed(engine.ShareDirs(), spec, true)
 	if bin == "" {
 		var err error
 		if bin, err = engine.Fetch(spec); err != nil {

@@ -17,7 +17,7 @@ import (
 func TestContractEngineLogLiterals(t *testing.T) {
 	for _, p := range gen.Profiles() {
 		spec := engine.Spec{Repo: p.Repo, Tag: p.Version}
-		bin := engine.Installed(engine.ShareDirs(), spec)
+		bin := engine.Installed(engine.ShareDirs(), spec, true)
 		if bin == "" {
 			var err error
 			if bin, err = engine.Fetch(spec); err != nil {

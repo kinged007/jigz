@@ -67,10 +67,10 @@ State moves forward through labels — `build` opens a PR and labels it
 `agent:done`, and a person labels an approved PR `agent:merge`.
 ## Labels
 
-The `labels:` list that `jig setup` writes into a new `.jigz/config.yaml`
-holds fifteen labels, one role each. Setup creates exactly the labels listed
-in that file; a config without a `labels:` key creates none. The six triggers
-are applied by a person or a chained agent; P0–P3 are a
+Setup knows fifteen labels, one role each, and creates them in every repo
+it is run in. A `labels:` entry in `.jigz/config.yaml` with one of these
+names changes its colour or description, and any other entry adds a label.
+The six triggers are applied by a person or a chained agent; P0–P3 are a
 person's triage call; the rest are set by the agents themselves.
 
 | Label | Colour | Role |
@@ -176,14 +176,12 @@ one set may exist. To migrate:
    scope is always `assignee:@me`, and budgets live under
    `work.<slug>.budget`.
 4. Existing installs keep their old `prompts/plan.md` and `prompts/build.md`,
-   because setup never overwrites a file. Diff them against the shipped
-   copies or delete them and rerun `setup`. An old `build.md` that does not
+   because setup never overwrites a file. An old `build.md` that does not
    remove `agent:plan-build` in its finishing step leaves that label on the
-   issue, so the issue is dispatched again. `setup` prints a note when
-   either file differs from the shipped copy.
-5. Add the `agent:plan-build` and `agent:docs` entries to the `labels:` list of an
-   existing `.jigz/config.yaml` (copy them from the list above), then
-   rerun `setup`. `setup` only creates the labels in that list.
+   issue, so the issue is dispatched again; delete the file and rerun
+   `setup` to take the current one.
+5. Rerun `setup`: the triggers, states and priorities are built in, so an
+   existing `.jigz/config.yaml` needs no `labels:` change.
 
 The loop set is the `work:` entries of `.jigz/config.yaml`. A run starts
 a loop for each `work:` key that has a `WORKFLOW.<key>.md` in

@@ -10,18 +10,24 @@
   logs/            # engine child output, one <workflow>.log per loop
 ```
 
-`setup` ignores `.jigz/` wholesale in `.gitignore` — run state
-(env, workspaces, db files, local config) stays untracked. To share
-loop config in git instead (keep `token: ""` and use env for secrets),
-replace `.jigz/` with:
+Setup writes `.jigz/.gitignore`, whose entries are relative to `.jigz/`,
+so the run state stays untracked while the config and workflows can be
+committed:
 
 ```gitignore
-# jig: track shared config, ignore run state
-.jigz/*
-!.jigz/config.yaml
-!.jigz/workflows/
-jigz-*.db
+data/
+logs/
+workspaces/
+.env.loop*
+*.log
+*.db
 ```
+
+The file is written only when it is missing and never changed afterwards,
+so delete a line to track what it hides, or delete the file entirely. A
+`.jigz/` entry in the repository's own `.gitignore` ignores everything:
+remove it to commit the config and workflows (keep `token: ""` and use
+the environment for secrets).
 
 `.jigz/config.yaml`. An unknown key at any level is an error that names
 the field path of the key (for example
@@ -35,19 +41,18 @@ token: ""       # empty = JIG_TOKEN, then GITHUB_TOKEN / GH_TOKEN env
 #filters:
 #  triage: "label:agent:triage -label:needs-human"
 # GitHub labels setup ensures exist (create-or-edit; others left alone).
-# A custom loop adds its labels here, then setup is re-run to create them.
-labels:
-- {name: "agent:plan", color: "fbca04", description: "Trigger: write an implementation plan for this issue"}
-- {name: "agent:plan-build", color: "fbca04", description: "Trigger: plan this issue, then implement it with no human step"}
-- {name: "agent:docs", color: "fbca04", description: "Trigger: update the docs for merged changes and open a PR"}
-# ... (the list that setup writes into a new config.yaml)
+# The triggers, states and priorities jig uses are built in; list a label
+# here only to add one or to change a built-in colour or description.
+#labels:
+#- {name: "agent:triage", color: "fbca04", description: "Trigger: triage this issue"}
 ```
 
-`setup` is additive: it creates the labels listed here and updates their
-colour and description, and leaves every other label in the repo alone —
-including labels from an older scheme. Nothing is deleted for you. A config
-without a `labels:` key creates no labels; the default list only fills the
-`config.yaml` that setup writes when the file is missing.
+`setup` creates every built-in label and merges the `labels:` list with it:
+an entry whose name is built in overrides its colour and description, and
+any other entry is added. Sync is additive and leaves every label neither
+list names alone, including labels from an older scheme. Nothing is
+deleted for you. A config without a `labels:` key creates the built-in
+set.
 Labels from the previous scheme (`agent:plan-needed`, `agent:quick`,
 `agent:pr-fix`, `agent:needs-review`, `agent:reviewed`,
 `agent:review-complete`, `agent:merged`, `backlog`, `review`, `done`) can
@@ -74,9 +79,8 @@ repo: "owner/name"        # empty = detect from git remote at runtime
 token: ""                # empty = JIG_TOKEN, then GITHUB_TOKEN / GH_TOKEN
 filters:                 # query filter of a work entry without query_filter, keyed by slug
   triage: "label:agent:triage -label:needs-human"
-labels:                   # setup creates/edits these; a custom loop adds its own here
-- {name: "agent:plan", color: "fbca04", description: "Trigger: write an implementation plan for this issue"}
-- {name: "agent:build", color: "fbca04", description: "Trigger: implement this issue, or apply review feedback on this PR"}
+labels:                   # the built-in set is created anyway; entries here add or override
+- {name: "agent:build", color: "123456", description: "Trigger: implement this issue, or apply review feedback on this PR"}
 - {name: "agent:triage", color: "fbca04", description: "Trigger: triage this issue"}
 operating_hours:          # gates every loop; omitted or empty = 24/7
   timezone: Europe/Madrid  # IANA name; empty = local time

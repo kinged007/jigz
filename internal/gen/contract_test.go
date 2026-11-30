@@ -39,7 +39,7 @@ type validateReport struct {
 func engineFor(t *testing.T, p Profile) string {
 	t.Helper()
 	spec := engine.Spec{Repo: p.Repo, Tag: p.Version}
-	if bin := engine.Installed(engine.ShareDirs(), spec); bin != "" {
+	if bin := engine.Installed(engine.ShareDirs(), spec, true); bin != "" {
 		return bin
 	}
 	bin, err := engine.Fetch(spec)

@@ -79,6 +79,11 @@ func TestReleaseAssetNameMatchesInstaller(t *testing.T) {
 		t.Errorf("checksum = %q/%q, want checksums.txt/sha256 (install.sh reads both)",
 			g.Checksum.NameTemplate, g.Checksum.Algorithm)
 	}
+	// A fresh install has the engine too, so the installer asks the
+	// binary to install it rather than leaving it to the first setup.
+	if !strings.Contains(sh, `"${BIN_DIR}/jig" --install-engine`) {
+		t.Error("install.sh no longer installs the engine; a fresh install needs a setup step")
+	}
 }
 
 // Every target GoReleaser builds must be a target the engine can also be
