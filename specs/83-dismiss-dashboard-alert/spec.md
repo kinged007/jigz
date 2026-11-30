@@ -1,6 +1,6 @@
 # Feature Specification: Dismiss a dashboard alert for the occurrence shown
 
-**Issue**: #83  **Status**: Draft  **Areas**: area:dashboard, area:docs
+**Issue**: #83  **Status**: Clarified  **Areas**: area:dashboard, area:docs
 
 ## User Scenarios and Testing
 
@@ -46,7 +46,7 @@ A person dismissed an alert and later wants it back (conditions changed, or the 
 - **FR-003**: Dismissals MUST be stored durably in the dashboard's own per-machine state, so they survive a dashboard restart, and MUST apply only to the dashboard that recorded them.
 - **FR-004**: For held items (parked issues and budget-held issues), the occurrence identity MUST be the engine's own recorded timestamp for that hold, so restarting the loop machinery does not turn an undismissed alert into a new one.
 - **FR-005**: For alerts whose sources carry no occurrence timestamp, the system MUST derive the occurrence from the first sighting of the current continuous run of that alert: sightings are recorded by a background pass that does not depend on page views; when the alert stops being computed the run is closed; a reappearance after a closed run gets a new occurrence.
-- **FR-006**: The occurrence of a failure-streak alert is [NEEDS CLARIFICATION: the start of the current streak (oldest consecutive failure), so the dismissal holds while the same streak keeps failing, versus the newest failed run, so each new failure in the streak re-alerts].
+- **FR-006**: The occurrence of a failure-streak alert MUST be the start of the current streak (the oldest consecutive failure), so a dismissal holds while the same streak keeps failing and a later success plus a new streak alerts again.
 - **FR-007**: The system MUST list every dismissed occurrence, with its dismissal time, in a collapsed area on the Operations page, each with a restore control; restoring MUST show the alert again while its cause still holds. This is a single hide/restore pair, not an acknowledge workflow.
 - **FR-008**: The system MUST refuse a dismissal for an alert occurrence it is not currently computing, so a stale page cannot pre-hide a future occurrence.
 - **FR-009**: Dismissing or restoring MUST NOT change what any loop does: no writes to loop state, supervisor status, or the tracker.
@@ -94,4 +94,4 @@ A person dismissed an alert and later wants it back (conditions changed, or the 
 
 - Q: Sequencing after the restart-action and classify-and-park work, reusing the existing write-action handling, and keeping the held-alert link fix separate -> A: Yes: build on the current development head reusing the existing POST and forgery handling; keep changes separate from the held-alert link fix and rebase onto it if it merges first (chosen by person, the repository owner, in issue comments).
 - Q: Dismissal scope is per dashboard on this machine, and an exposed binding exposes dismissal -> A: Yes, documented per FR-012 (chosen by person, the repository owner, via the issue description).
-- Q: Failure-streak occurrence identity (start of streak versus newest failure) -> A: pending; see the blocking question on the issue and [NEEDS CLARIFICATION] in FR-006.
+- Q: Failure-streak occurrence identity (start of streak versus newest failure) -> A: start of the streak; the dismissal holds for the whole streak while it keeps failing, and a new streak after a success alerts again (chosen by person, the repository owner, answering q-streak-occurrence).
