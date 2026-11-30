@@ -47,7 +47,7 @@ func TestFetchToolArchiveVerifiesTheRelease(t *testing.T) {
 	sum := sha256.Sum256(archive)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/releases/latest", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"tag_name":"v2.0.0"}`)
+		http.Redirect(w, r, "/releases/tag/v2.0.0", http.StatusFound)
 	})
 	mux.HandleFunc("/download/v2.0.0/checksums.txt", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "%s  %s\n", hex.EncodeToString(sum[:]), asset)

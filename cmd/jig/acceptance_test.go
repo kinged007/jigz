@@ -751,6 +751,11 @@ func TestAcceptanceUpstreamEngine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The enrollment reports the release the machine resolves, not the
+	// word "latest" a tracked configuration names.
+	if spec, err = engine.ResolveTag(spec); err != nil {
+		t.Fatal(err)
+	}
 	loopBin := buildLoop(t)
 
 	const (
@@ -954,6 +959,11 @@ func TestAcceptanceConnected(t *testing.T) {
 	engineBin := acceptanceEngine(t)
 	spec, err := engine.Configured()
 	if err != nil {
+		t.Fatal(err)
+	}
+	// The enrollment reports the release the machine resolves, not the
+	// word "latest" a tracked configuration names.
+	if spec, err = engine.ResolveTag(spec); err != nil {
 		t.Fatal(err)
 	}
 	loopBin := buildLoop(t)

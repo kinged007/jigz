@@ -5,7 +5,6 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -95,10 +94,10 @@ var releaseBase = func(repo, version string) string {
 	return fmt.Sprintf("https://github.com/%s/releases/download/%s", repo, version)
 }
 
-// latestAPI is the root of the release lookup. It is a variable so tests
-// can point it at a stub server.
-var latestAPI = func(repo string) string {
-	return "https://api.github.com/repos/" + repo + "/releases/latest"
+// latestPage is the release page whose redirect names the latest release.
+// It is a variable so tests can point it at a stub server.
+var latestPage = func(repo string) string {
+	return "https://github.com/" + repo + "/releases/latest"
 }
 
 // Ensure returns a path to the engine for spec, downloading it when it is
@@ -171,48 +170,41 @@ var (
 	latestTags = map[string]string{}
 )
 
-// latestTag asks the GitHub API for the latest release tag of repo. A
-// repository whose latest release is a pre-release answers 404, which is
-// reported as is: the release is missing, not the network.
+// latestTag reads the latest release tag of repo from the redirect of
+// <repo>/releases/latest. The API endpoint would be the direct answer, but
+// it answers 403 without a token once the anonymous quota is spent, and a
+// run must not depend on a credential to find its engine. A repository
+// with no release leaves the URL unchanged, which is reported as an
+// unresolved tag.
 func latestTag(repo string) (string, error) {
-	url := latestAPI(repo)
-	req, err := http.NewRequest(http.MethodGet, url, nil)
+	url := latestPage(repo)
+	req, err := http.NewRequest(http.MethodHead, url, nil)
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	if tok := githubToken(); tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
+	client := &http.Client{
+		Timeout: engineHTTPTimeout,
+		// The redirect target is the answer, so it is not followed.
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
 	}
-	resp, err := engineHTTP.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("fetch %s: %w", url, err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("fetch %s: %s", url, resp.Status)
-	}
-	var body struct {
-		TagName string `json:"tag_name"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&body); err != nil {
-		return "", fmt.Errorf("read %s: %w", url, err)
-	}
-	if body.TagName == "" {
-		return "", fmt.Errorf("%s names no release tag", url)
-	}
-	return body.TagName, nil
-}
-
-// githubToken is the first token of the chain the loops authenticate
-// with, so a private repository's release resolves for a user who set one.
-func githubToken() string {
-	for _, k := range []string{"JIG_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"} {
-		if v := os.Getenv(k); v != "" {
-			return v
+	if loc := resp.Header.Get("Location"); loc != "" {
+		if i := strings.LastIndex(loc, "/tag/"); i >= 0 {
+			if tag := strings.TrimSpace(loc[i+len("/tag/"):]); tag != "" {
+				return tag, nil
+			}
 		}
 	}
-	return ""
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		return "", fmt.Errorf("fetch %s: redirect to %q names no release tag", url, resp.Header.Get("Location"))
+	}
+	return "", fmt.Errorf("fetch %s: %s", url, resp.Status)
 }
 
 // downloadEngine fetches the release archive into a temp file, verified
@@ -241,10 +233,10 @@ func downloadEngine(spec Spec) (string, error) {
 // server and returns the restore function. It is exported for the update
 // tests, which fetch the jig binary's own release.
 func SetReleaseBaseForTest(base func(repo, tag string) string, latest string) (restore func()) {
-	oldBase, oldLatest := releaseBase, latestAPI
+	oldBase, oldPage := releaseBase, latestPage
 	releaseBase = base
-	latestAPI = func(string) string { return latest }
-	return func() { releaseBase, latestAPI = oldBase, oldLatest }
+	latestPage = func(string) string { return latest }
+	return func() { releaseBase, latestPage = oldBase, oldPage }
 }
 
 // FetchToolArchive is the jig binary's release archive: the latest release

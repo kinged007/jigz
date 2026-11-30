@@ -155,13 +155,13 @@ func TestResolveTagFollowsLatest(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/latest", func(w http.ResponseWriter, r *http.Request) {
 		calls++
-		fmt.Fprintf(w, `{"tag_name":"v9.9.9"}`)
+		http.Redirect(w, r, "/releases/tag/v9.9.9", http.StatusFound)
 	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
-	restoreLatest := latestAPI
-	latestAPI = func(string) string { return srv.URL + "/latest" }
-	defer func() { latestAPI = restoreLatest }()
+	restoreLatest := latestPage
+	latestPage = func(string) string { return srv.URL + "/latest" }
+	defer func() { latestPage = restoreLatest }()
 	latestMu.Lock()
 	latestTags = map[string]string{}
 	latestMu.Unlock()
@@ -182,6 +182,57 @@ func TestResolveTagFollowsLatest(t *testing.T) {
 	// A pinned release never looks it up.
 	if _, err := ResolveTag(Spec{"owner/engine", "v1.2.3"}); err != nil || calls != 1 {
 		t.Errorf("pinned release looked up latest: %v (calls=%d)", err, calls)
+	}
+}
+
+// Resolving "latest" must not need a token: the API endpoint answers 403
+// once the anonymous quota is spent, and a CI run has no credential to
+// spend. The release page's redirect is the answer, so it is read without
+// following it.
+func TestLatestTagNeedsNoCredential(t *testing.T) {
+	for _, k := range []string{"JIG_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"} {
+		t.Setenv(k, "")
+	}
+	var askedForAuth bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			askedForAuth = true
+		}
+		if r.Method != http.MethodHead {
+			t.Errorf("method = %s, want HEAD", r.Method)
+		}
+		http.Redirect(w, r, "/releases/tag/v4.5.6", http.StatusFound)
+	}))
+	defer srv.Close()
+	restore := latestPage
+	latestPage = func(string) string { return srv.URL + "/releases/latest" }
+	defer func() { latestPage = restore }()
+
+	got, err := latestTag("owner/engine")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "v4.5.6" {
+		t.Errorf("tag = %q, want v4.5.6", got)
+	}
+	if askedForAuth {
+		t.Error("the lookup sent an Authorization header")
+	}
+}
+
+// A repository with no release leaves the page unredirected, which is an
+// error rather than an empty tag.
+func TestLatestTagReportsAMissingRelease(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	restore := latestPage
+	latestPage = func(string) string { return srv.URL + "/releases/latest" }
+	defer func() { latestPage = restore }()
+
+	if tag, err := latestTag("owner/engine"); err == nil {
+		t.Errorf("tag = %q, want an error for a repository with no release", tag)
 	}
 }
 
