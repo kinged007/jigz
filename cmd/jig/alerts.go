@@ -170,7 +170,7 @@ func (a *app) dbAlerts(projects []opsProject) []alert {
 // loopDBAlerts gives the budget holds and parked issues of one loop, as
 // its database lists them.
 func loopDBAlerts(l rollup.Loop) []alert {
-	return heldAlerts(l, l.BudgetHeld, l.Parked)
+	return heldAlerts(l, l.BudgetHeld, l.Parked, " (see Held below)")
 }
 
 // parkAlerts surfaces the issues Jigz parked after a non-retryable
@@ -193,7 +193,7 @@ func parkAlerts(st *store.Store, known map[string]bool) []alert {
 	return out
 }
 
-func heldAlerts(l rollup.Loop, budget, parked []rollup.Held) []alert {
+func heldAlerts(l rollup.Loop, budget, parked []rollup.Held, suffix string) []alert {
 	var out []alert
 	for _, q := range []struct {
 		items              []rollup.Held
@@ -213,7 +213,7 @@ func heldAlerts(l rollup.Loop, budget, parked []rollup.Held) []alert {
 			parts = append(parts, item)
 		}
 		if len(parts) > 0 {
-			msg := fmt.Sprintf("%s/%s: %s %s (see Held below)", l.Repo, l.Loop, q.what, strings.Join(parts, ", "))
+			msg := fmt.Sprintf("%s/%s: %s %s", l.Repo, l.Loop, q.what, strings.Join(parts, ", ")) + suffix
 			href := "/projects/" + l.Repo + "#held-" + l.Loop + "-" + q.anchor
 			out = append(out, alert{"warn", q.kind, msg, href})
 		}
