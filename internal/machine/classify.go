@@ -41,7 +41,7 @@ func Retryable(c FailureClass) bool {
 func Fix(c FailureClass) string {
 	switch c {
 	case FailureAuth:
-		return "log the agent back in (run /login)"
+		return "log the agent back in (run /login), or fix the credential the error names"
 	case FailureCLIVersion:
 		return "upgrade the agent CLI to a supported version"
 	case FailureModel:
