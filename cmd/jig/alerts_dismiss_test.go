@@ -47,11 +47,31 @@ func (s stubSource) Name() string                       { return "stub" }
 func (s stubSource) Capabilities() loopsrc.Capabilities { return loopsrc.Capabilities{} }
 func (s stubSource) Fleet() rollup.Fleet                { return s.fleet }
 
+// pinDismissEngine points the rig at a stub engine that probes as a known
+// release, so the capability alerts stay empty whether or not an engine
+// is installed on the machine running the test.
+func pinDismissEngine(t *testing.T) {
+	t.Helper()
+	bin := writeScript(t, t.TempDir(), "sortie", `if [ "$1" = "-dumpversion" ]; then
+  echo "v1.29.0"
+  exit 0
+fi
+cat <<'EOF'
+{"errors":[
+  {"check":"tracker_adapter","message":"tracker kind not available, registered: [file, github, github-pr, jira]"},
+  {"check":"agent_adapter","message":"agent kind not available, registered: [claude-code, codex, mock, pi]"}
+]}
+EOF
+`)
+	t.Setenv("JIG_ENGINE_BIN", bin)
+}
+
 // dismissRig is an app whose fleet holds the given loops under project
 // o/a, with history in a fresh directory. The loops carry their held
 // issues inline, so no loop database is read.
 func dismissRig(t *testing.T, loops []rollup.Loop) *app {
 	t.Helper()
+	pinDismissEngine(t)
 	regDir := t.TempDir()
 	t.Setenv("JIG_REGISTRY_DIR", regDir)
 	root := t.TempDir()
@@ -118,6 +138,7 @@ func TestHeldAlertIdentityIsKeyPlusOccurrence(t *testing.T) {
 // Dismissing hides the occurrence on the next render, and the dismissal
 // survives a dashboard restart: reopening the same history still hides it.
 func TestDismissHidesOccurrenceAcrossRestart(t *testing.T) {
+	pinDismissEngine(t)
 	dir := t.TempDir()
 	regDir := t.TempDir()
 	t.Setenv("JIG_REGISTRY_DIR", regDir)
