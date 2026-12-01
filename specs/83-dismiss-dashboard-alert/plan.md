@@ -13,13 +13,15 @@ never waits for a background pass.
 
 Identity per kind:
 
-- `Parked issue` / `Budget hold`: key `parked|`+`<project>/<loop>#<id>`
+- `Parked issue` / `Budget hold`: one alert per held item (not one line per
+  loop), key `parked|`+`<project>/<loop>#<id>`
   (resp. `budget_hold|…`), occurrence = the engine's own timestamp
   (`parked_issues.parked_at`, `budget_hold_notices.noticed_at`). Confirmed
-  the engine writes `parked_at` (`internal/collector/collector_test.go:121`
-  inserts it); confirm `noticed_at` the same way before coding and extend
-  `rollup.Held` + `readHeld` with an occurrence field guarded by
-  `schema.Has`/column checks, following the existing optional-table style.
+  the engine writes both (`internal/collector/collector_test.go:121`
+  inserts `parked_at`; `readHeld` selects `noticed_at` the same way).
+  Missing date columns fall back to the observer's `first_seen`.
+- `Non-retryable failure`: key `nonretryable|`+`<project>/<workflow>#<id>`,
+  occurrence = the park's recorded time (`issue_parks.ts`).
 - `Failure streak`: occurrence = start of the current streak (oldest
   consecutive failure's `started_at`, per the owner's answer to
   `q-streak-occurrence`). Extend `store.FailureStreaks` (or a sibling
@@ -34,7 +36,7 @@ Identity per kind:
   a new `first_seen`. It must not be driven by page views.
 
 Write path reuses the restart-action conventions (`runRestart` in
-`cmd/jig/rundetail.go:146`, routes in `cmd/jig/routes` via `routeMux`):
+`cmd/jig/rundetail.go:146`, routes in `cmd/jig/hide.go` via `routeMux`):
 `POST /alerts/dismiss` and `POST /alerts/restore` with key + occurrence as
 form fields, same-method pattern style as the restart route (no method
 prefix + explicit method check, so `HidesLink` keeps resolving pages),
@@ -124,20 +126,25 @@ needed (not required for this kind of change).
   `Enricher.Now` and direct `Once`-style single-pass calls.
 - `readonly_test.go` and `HidesLink` couple to `routeTable`; follow the
   restart-route pattern exactly and update the pinned exceptions.
-- Old engine schemas lacking `parked_at`/`noticed_at` — fall back to no
-  occurrence (alert stays undismissable) rather than guessing, and say so
-  in the PR.
+- Old engine schemas lacking `parked_at`/`noticed_at` — fall back to the
+  observer's `first_seen` as the occurrence, the same fallback every other
+  sourceless alert uses.
 - Template errors surface only when a test renders the page — render
   `livebody`/`live`/`page` in tests as `readonly_test.go` does.
 
 ## Rollback
 
 Revert the commits. The `alerts` table is dashboard-local and ignored by
-older binaries, so a rolled-back dashboard simply shows all alerts again;
-drop the table manually only if a clean schema is wanted. No loop, status,
-or tracker state is ever touched, so nothing else can need repair.
+older binaries, so a rolled-back dashboard keeps history-backed content
+(metrics, runs, parks) only after migrating forward again; alert
+dismissals recorded by the newer binary stay in the table and apply again
+on upgrade. No loop, status, or tracker state is ever touched, so nothing
+else can need repair.
 
 Skipped: load/stress verification of the sighting pass (single-machine
-dashboard, 10 s-scale cadence like the existing collector). Risk: if the
-engine's `noticed_at` column name differs, the budget-hold occurrence
-falls back to first-seen and must be corrected in the PR.
+dashboard, 60 s cadence like the existing collector). Retention: the
+observer deletes resolved, never-dismissed rows unseen for 30 days;
+dismissed rows are kept so a restore stays possible, and they are one
+small row per dismissal. Risk: if the engine's `noticed_at` column name
+differs, the budget-hold occurrence falls back to first-seen and must be
+corrected in the PR.
