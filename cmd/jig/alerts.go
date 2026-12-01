@@ -26,9 +26,24 @@ const (
 	dbAlertTTL = 10 * time.Second
 )
 
-// alert is one line of the Alerts list. Sev is err or warn.
+// alert is one line of the Alerts list. Sev is err or warn. Key and
+// Occurrence are the dismissal identity: the kind plus the subject, and
+// the time of the occurrence shown. A dismissal hides only the exact
+// pair, never a later occurrence of the same problem. Occurrence is
+// empty until the store supplies first_seen for alerts whose sources
+// record no time.
 type alert struct {
 	Sev, Kind, Msg, Href string
+	Key, Occurrence      string
+	// Project and Subject are the stored identity of the alert for the
+	// dismissed list; the key already carries them for matching.
+	Project, Subject string
+}
+
+// dismissedAlert is one dismissed occurrence for the dismissed area of
+// the Operations page.
+type dismissedAlert struct {
+	Key, Occurrence, Kind, Msg, DismissedAt string
 }
 
 // dbAlertCache holds the alerts that need a database read.
@@ -59,7 +74,7 @@ func projectAlerts(p opsProject) []alert {
 		if n := len(p.Output); n > 0 {
 			msg += " (last output: " + trunc(strings.TrimSpace(p.Output[n-1]), 120) + ")"
 		}
-		out = append(out, alert{"err", "Failed child", msg, href})
+		out = append(out, alert{Sev: "err", Kind: "Failed child", Msg: msg, Href: href, Key: "failed_child|" + p.Slug, Project: p.Slug})
 	case supervise.StateInvalid:
 		msg := p.Slug + ": " + orText(p.Err, "the workflow files did not validate")
 		if len(p.Diags.Errors) > 0 {
@@ -68,23 +83,23 @@ func projectAlerts(p opsProject) []alert {
 				msg += fmt.Sprintf(" (and %d more)", n)
 			}
 		}
-		out = append(out, alert{"err", "Invalid workflow", msg, href})
+		out = append(out, alert{Sev: "err", Kind: "Invalid workflow", Msg: msg, Href: href, Key: "invalid_workflow|" + p.Slug, Project: p.Slug})
 	}
 	if st := p.Status; st != nil && p.State != supervise.StateFailed {
 		switch st.Liveness {
 		case loopsrc.Stale:
-			out = append(out, alert{"err", "Stale supervisor", fmt.Sprintf("%s: the status document says running but process %d is gone", p.Slug, st.PID), href})
+			out = append(out, alert{Sev: "err", Kind: "Stale supervisor", Msg: fmt.Sprintf("%s: the status document says running but process %d is gone", p.Slug, st.PID), Href: href, Key: "stale_supervisor|" + p.Slug, Project: p.Slug})
 		case loopsrc.Exited:
-			out = append(out, alert{"err", "Supervisor exited", p.Slug + ": the status document says it exited", href})
+			out = append(out, alert{Sev: "err", Kind: "Supervisor exited", Msg: p.Slug + ": the status document says it exited", Href: href, Key: "supervisor_exited|" + p.Slug, Project: p.Slug})
 		}
 		for _, w := range st.FailedWorkflows() {
-			out = append(out, alert{"err", "Failed child", fmt.Sprintf("%s/%s: exited with code %d%s", p.Slug, w.Name, *w.LastExitCode, restartNote(w)), href})
+			out = append(out, alert{Sev: "err", Kind: "Failed child", Msg: fmt.Sprintf("%s/%s: exited with code %d%s", p.Slug, w.Name, *w.LastExitCode, restartNote(w)), Href: href, Key: "failed_child|" + p.Slug + "/" + w.Name, Project: p.Slug, Subject: w.Name})
 		}
 	}
 	for _, l := range p.Loops {
 		switch {
 		case l.L.Schema != nil:
-			out = append(out, alert{"warn", "Schema", fmt.Sprintf("%s/%s: %s", p.Slug, l.L.Loop, l.L.Schema), href})
+			out = append(out, alert{Sev: "warn", Kind: "Schema", Msg: fmt.Sprintf("%s/%s: %s", p.Slug, l.L.Loop, l.L.Schema), Href: href, Key: "schema|" + p.Slug + "/" + l.L.Loop, Project: p.Slug, Subject: l.L.Loop})
 		}
 	}
 	if p.Status != nil {
@@ -94,7 +109,7 @@ func projectAlerts(p opsProject) []alert {
 				if w.FallbackReason != "" {
 					msg += " (" + w.FallbackReason + ")"
 				}
-				out = append(out, alert{"warn", "Fallback agent", msg, href})
+				out = append(out, alert{Sev: "warn", Kind: "Fallback agent", Msg: msg, Href: href, Key: "fallback_agent|" + p.Slug + "/" + w.Name, Project: p.Slug, Subject: w.Name})
 			}
 		}
 	}
@@ -108,24 +123,87 @@ func orText(s, fallback string) string {
 	return s
 }
 
-// opsAlerts collects every alert for the Operations page, errors first.
-func (a *app) opsAlerts(d pageData, projects []opsProject) []alert {
+// opsAlerts collects every alert for the Operations page, errors first,
+// hiding the occurrences the dashboard dismissed. It also returns the
+// dismissed list for the dismissed area of the page.
+func (a *app) opsAlerts(d pageData, projects []opsProject) ([]alert, []dismissedAlert) {
+	out := a.renderAlerts(d, projects, a.dbAlerts(projects))
+	shown, dismissed := a.applyDismissals(out)
+	sort.SliceStable(shown, func(i, j int) bool { return shown[i].Sev == "err" && shown[j].Sev != "err" })
+	return shown, dismissed
+}
+
+// sightedAlerts computes every alert with its dismissal identity, reading
+// the databases fresh instead of through the render cache, for the
+// background sighting pass.
+func (a *app) sightedAlerts(d pageData, projects []opsProject) []alert {
+	return a.renderAlerts(d, projects, a.dbAlertsFresh(projects))
+}
+
+// renderAlerts assembles every alert the dashboard currently computes.
+// db supplies the database-read part: cached on render, fresh in the
+// observer.
+func (a *app) renderAlerts(d pageData, projects []opsProject, db []alert) []alert {
 	var out []alert
 	for _, p := range projects {
 		out = append(out, projectAlerts(p)...)
 		if a.enricher != nil && a.githubOn() {
 			if s := a.enricher.Status(p.Slug); !s.At.IsZero() && !s.OK {
-				out = append(out, alert{"warn", "GitHub enrichment", p.Slug + ": " + s.Text(), "/settings"})
+				out = append(out, alert{Sev: "warn", Kind: "GitHub enrichment", Msg: p.Slug + ": " + s.Text(), Href: "/settings", Key: "github_enrichment|" + p.Slug, Project: p.Slug})
 			}
 		}
 	}
-	out = append(out, a.dbAlerts(projects)...)
+	out = append(out, db...)
 	out = append(out, a.capabilityAlerts()...)
 	if d.Sys.DiskTotal > 0 && d.Sys.DiskUsed*100/d.Sys.DiskTotal > diskAlertPercent {
-		out = append(out, alert{"warn", "Disk", "Disk use is " + pct(d.Sys.DiskUsed, d.Sys.DiskTotal) + " of " + gib(d.Sys.DiskTotal), "/settings"})
+		out = append(out, alert{Sev: "warn", Kind: "Disk", Msg: "Disk use is " + pct(d.Sys.DiskUsed, d.Sys.DiskTotal) + " of " + gib(d.Sys.DiskTotal), Href: "/settings", Key: "disk|"})
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Sev == "err" && out[j].Sev != "err" })
 	return out
+}
+
+// applyDismissals hides the computed alerts whose (key, occurrence) the
+// dashboard dismissed, and fills the observer-assigned occurrences from
+// the open rows. Without the store, or when it errors, every alert is
+// shown: a dismissal hides an alert, it never hides one by accident.
+func (a *app) applyDismissals(all []alert) ([]alert, []dismissedAlert) {
+	if a.store == nil {
+		return all, nil
+	}
+	open, err := a.store.OpenAlerts()
+	if err != nil {
+		return all, nil
+	}
+	byKey := make(map[string]store.AlertRow, len(open))
+	dismissed := make(map[[2]string]bool)
+	for _, r := range open {
+		byKey[r.Key] = r
+		if r.DismissedAt != "" {
+			dismissed[[2]string{r.Key, r.Occurrence}] = true
+		}
+	}
+	var shown []alert
+	for _, al := range all {
+		occ := al.Occurrence
+		if occ == "" {
+			if r, ok := byKey[al.Key]; ok {
+				occ = r.Occurrence
+			}
+		}
+		if occ != "" && dismissed[[2]string{al.Key, occ}] {
+			continue
+		}
+		al.Occurrence = occ
+		shown = append(shown, al)
+	}
+	rows, err := a.store.DismissedAlerts()
+	if err != nil {
+		return shown, nil
+	}
+	var out []dismissedAlert
+	for _, r := range rows {
+		out = append(out, dismissedAlert{Key: r.Key, Occurrence: r.Occurrence, Kind: r.Kind, Msg: r.Message, DismissedAt: r.DismissedAt})
+	}
+	return shown, out
 }
 
 // dbAlerts are the alerts read from the loops' databases and from run
@@ -137,6 +215,13 @@ func (a *app) dbAlerts(projects []opsProject) []alert {
 	if !c.at.IsZero() && time.Since(c.at) < dbAlertTTL {
 		return c.out
 	}
+	c.at, c.out = time.Now(), a.dbAlertsFresh(projects)
+	return c.out
+}
+
+// dbAlertsFresh reads the database alerts without the render cache, for
+// the background sighting pass and the dismiss checks.
+func (a *app) dbAlertsFresh(projects []opsProject) []alert {
 	var out []alert
 	known := map[string]bool{}
 	for _, p := range projects {
@@ -158,12 +243,13 @@ func (a *app) dbAlerts(projects []opsProject) []alert {
 				if s.LastError != "" {
 					msg += ", last error: " + trunc(s.LastError, 100)
 				}
-				out = append(out, alert{"err", "Failure streak", msg, "/runs?" + q.Encode()})
+				out = append(out, alert{Sev: "err", Kind: "Failure streak", Msg: msg, Href: "/runs?" + q.Encode(),
+					Key: "streak|" + s.Project + "/" + s.Workflow + "#" + s.IssueID, Occurrence: s.StreakStart,
+					Project: s.Project, Subject: s.Workflow + "#" + s.IssueID})
 			}
 		}
 		out = append(out, parkAlerts(a.store, known)...)
 	}
-	c.at, c.out = time.Now(), out
 	return out
 }
 
@@ -188,7 +274,9 @@ func parkAlerts(st *store.Store, known map[string]bool) []alert {
 		}
 		q := url.Values{"project": {p.Project}, "workflow": {p.Workflow}, "issue": {p.IssueID}}
 		msg := fmt.Sprintf("%s/%s#%s [%s]: %s", p.Project, p.Workflow, p.IssueID, p.Class, p.Fix)
-		out = append(out, alert{"err", "Non-retryable failure", msg, "/runs?" + q.Encode()})
+		out = append(out, alert{Sev: "err", Kind: "Non-retryable failure", Msg: msg, Href: "/runs?" + q.Encode(),
+			Key: "nonretryable|" + p.Project + "/" + p.Workflow + "#" + p.IssueID, Occurrence: p.TS,
+			Project: p.Project, Subject: p.Workflow + "#" + p.IssueID})
 	}
 	return out
 }
@@ -198,24 +286,23 @@ func heldAlerts(l rollup.Loop, budget, parked []rollup.Held, suffix string) []al
 	for _, q := range []struct {
 		items              []rollup.Held
 		kind, what, anchor string
+		keyKind            string
 	}{
-		{budget, "Budget hold", "held by the budget", "budget"},
-		{parked, "Parked issue", "parked", "parked"},
+		{budget, "Budget hold", "held by the budget", "budget", "budget_hold"},
+		{parked, "Parked issue", "parked", "parked", "parked"},
 	} {
 		items := slices.Clone(q.items)
 		slices.SortFunc(items, func(a, b rollup.Held) int { return strings.Compare(a.ID, b.ID) })
-		var parts []string
 		for _, h := range items {
 			item := h.Label()
 			if h.Reason != "" {
 				item += " (" + trunc(h.Reason, 80) + ")"
 			}
-			parts = append(parts, item)
-		}
-		if len(parts) > 0 {
-			msg := fmt.Sprintf("%s/%s: %s %s", l.Repo, l.Loop, q.what, strings.Join(parts, ", ")) + suffix
+			msg := fmt.Sprintf("%s/%s: %s %s", l.Repo, l.Loop, q.what, item) + suffix
 			href := "/projects/" + l.Repo + "#held-" + l.Loop + "-" + q.anchor
-			out = append(out, alert{"warn", q.kind, msg, href})
+			out = append(out, alert{Sev: "warn", Kind: q.kind, Msg: msg, Href: href,
+				Key: q.keyKind + "|" + l.Repo + "/" + l.Loop + "#" + h.ID, Occurrence: h.HeldAt,
+				Project: l.Repo, Subject: l.Loop + "#" + h.ID})
 		}
 	}
 	return out

@@ -40,8 +40,11 @@ tr.lp td:first-child { padding-left: 1.6rem; }
 
 {{define "livetop"}}<div id="live-top"><span id="active-n" hidden>{{.Ops.Active}}</span>
 {{if .Ops.Alerts}}<h2 style="margin-top:0">Alerts <span class="chip s-{{.Ops.AlertChip}}">{{len .Ops.Alerts}}</span></h2>
-<div class="alerts">{{range .Ops.Alerts}}<div class="alert {{.Sev}}">{{template "icon-alert"}}<span class="k">{{.Kind}}</span><span class="m">{{.Msg}}</span>{{if and .Href (not ($.Hide.HidesLink .Href))}}<a href="{{.Href}}">Open</a>{{end}}</div>
+<div class="alerts">{{range .Ops.Alerts}}<div class="alert {{.Sev}}">{{template "icon-alert"}}<span class="k">{{.Kind}}</span><span class="m">{{.Msg}}</span>{{if and .Href (not ($.Hide.HidesLink .Href))}}<a href="{{.Href}}">Open</a>{{end}}{{if .Occurrence}}<form method="post" action="/alerts/dismiss"><input type="hidden" name="key" value="{{.Key}}"><input type="hidden" name="occurrence" value="{{.Occurrence}}"><input type="submit" value="Dismiss"></form>{{end}}</div>
 {{end}}</div>{{else}}<p class="sub" style="margin-bottom:.75rem">No alerts</p>{{end}}
+{{if .Ops.Dismissed}}<details><summary>Dismissed ({{len .Ops.Dismissed}})</summary>
+<div class="alerts">{{range .Ops.Dismissed}}<div class="alert dismissed">{{template "icon-alert"}}<span class="k">{{.Kind}}</span><span class="m">{{.Msg}}</span><span class="t">dismissed {{.DismissedAt}}</span><form method="post" action="/alerts/restore"><input type="hidden" name="key" value="{{.Key}}"><input type="hidden" name="occurrence" value="{{.Occurrence}}"><input type="submit" value="Undo"></form></div>
+{{end}}</div></details>{{end}}
 <div class="card">
 <h2>Running now</h2>
 {{if not .Active}}<p class="empty">no agents are running</p>{{else}}

@@ -51,25 +51,25 @@ func (a *app) capabilityAlerts() []alert {
 func capAlerts(g engine.Gate, files []loopFile, env, runtimes []string) []alert {
 	var out []alert
 	seen := map[string]bool{}
-	add := func(sev, kind, msg string) {
+	add := func(sev, kind, key, project, subject, msg string) {
 		if !seen[kind+msg] {
 			seen[kind+msg] = true
-			out = append(out, alert{sev, kind, msg, "/settings"})
+			out = append(out, alert{Sev: sev, Kind: kind, Msg: msg, Href: "/settings", Key: key, Project: project, Subject: subject})
 		}
 	}
 	if why := g.Unknown(); why != "" {
-		add("warn", "Engine", "The engine's features could not be detected, so none is disabled: "+why)
+		add("warn", "Engine", "engine|", "", "", "The engine's features could not be detected, so none is disabled: "+why)
 		return out
 	}
 	for _, f := range files {
 		lg := plan.GateLoop(g, f.text, env)
 		switch {
 		case lg.Problem && lg.Off == g.LoopsOff():
-			add("err", "Engine", lg.Off)
+			add("err", "Engine", "engine|", f.project, f.name, lg.Off)
 		case lg.Problem:
-			add("err", "Agent kind", f.project+"/"+f.name+": "+lg.Off+" The loop is not started.")
+			add("err", "Agent kind", "agent_kind|"+f.project+"/"+f.name, f.project, f.name, f.project+"/"+f.name+": "+lg.Off+" The loop is not started.")
 		case lg.Off != "":
-			add("warn", "Feature off", lg.Off)
+			add("warn", "Feature off", "feature_off|"+lg.Off, "", "", lg.Off)
 		}
 	}
 	byRuntime := map[string][]string{}
@@ -82,7 +82,7 @@ func capAlerts(g engine.Gate, files []loopFile, env, runtimes []string) []alert 
 		names := byRuntime[rt]
 		if off := g.RuntimeOff(rt); off != "" {
 			sort.Strings(names)
-			add("warn", "Pool", fmt.Sprintf("agents %s use runtime %s, which the engine does not register", strings.Join(names, ", "), rt))
+			add("warn", "Pool", "pool|"+rt, "", rt, fmt.Sprintf("agents %s use runtime %s, which the engine does not register", strings.Join(names, ", "), rt))
 		}
 	}
 	return out
