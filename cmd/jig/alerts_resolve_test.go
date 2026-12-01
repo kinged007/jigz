@@ -78,7 +78,14 @@ func TestAlertHrefsResolveToTheirSubjects(t *testing.T) {
 		t.Fatalf("alerts = %+v, want 2 held + 1 streak", alerts)
 	}
 
-	body := render(t, "project", projectView{Slug: "acme/app", Rows: []projLoop{{L: loop}}})
+	// Drive the production filter the project page uses: detail builds Rows
+	// from loopsFor(d.Fleet, slug), so a regression that drops holds there
+	// must break this test.
+	filtered := loopsFor(rollup.Fleet{Loops: []rollup.Loop{loop}}, "acme/app")
+	if len(filtered) != 1 || len(filtered[0].Parked) == 0 || len(filtered[0].BudgetHeld) == 0 {
+		t.Fatalf("loopsFor dropped held items: %+v", filtered)
+	}
+	body := render(t, "project", projectView{Slug: "acme/app", Rows: []projLoop{{L: filtered[0]}}})
 	seen := map[string]bool{}
 	for _, a := range alerts {
 		u, err := url.Parse(a.Href)
