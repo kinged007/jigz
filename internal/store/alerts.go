@@ -46,6 +46,7 @@ func (s *Store) ObserveAlerts(now time.Time, sightings []AlertSighting) error {
 		return err
 	}
 	defer tx.Rollback()
+	pairs := make([][2]string, 0, len(sightings))
 	for _, sight := range sightings {
 		occ := sight.Occurrence
 		if occ == "" {
@@ -54,6 +55,7 @@ func (s *Store) ObserveAlerts(now time.Time, sightings []AlertSighting) error {
 				occ = stamp
 			}
 		}
+		pairs = append(pairs, [2]string{sight.Key, occ})
 		if _, err := tx.Exec(`INSERT INTO alerts
 			(key, occurrence, kind, project, subject, message, first_seen, last_seen)
 			VALUES (?,?,?,?,?,?,?,?)
@@ -66,18 +68,18 @@ func (s *Store) ObserveAlerts(now time.Time, sightings []AlertSighting) error {
 			return err
 		}
 	}
-	seen := make([]any, 0, len(sightings))
+	seen := make([]any, 0, 2*len(pairs))
 	place := ""
-	for i, sight := range sightings {
+	for i, p := range pairs {
 		if i > 0 {
 			place += ","
 		}
-		place += "?"
-		seen = append(seen, sight.Key)
+		place += "(?,?)"
+		seen = append(seen, p[0], p[1])
 	}
 	closeQ := `UPDATE alerts SET resolved_at = ? WHERE resolved_at = ''`
 	if len(seen) > 0 {
-		closeQ += ` AND key NOT IN (` + place + `)`
+		closeQ += ` AND (key, occurrence) NOT IN (` + place + `)`
 	}
 	if _, err := tx.Exec(closeQ, append([]any{stamp}, seen...)...); err != nil {
 		return err

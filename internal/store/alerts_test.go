@@ -169,3 +169,24 @@ func TestObservePrunesOldResolvedRows(t *testing.T) {
 		t.Fatalf("rows = %d, %v, want the pruned table to hold only the dismissal", n, err)
 	}
 }
+
+func TestObserveClosesSupersededOccurrence(t *testing.T) {
+	s := open(t)
+	first := []AlertSighting{{Key: "parked|o/a#7", Kind: "Parked issue",
+		Message: "o/a/build: parked #7", Occurrence: "2026-11-24T13:20:00Z"}}
+	if err := s.ObserveAlerts(alertTime(10), first); err != nil {
+		t.Fatal(err)
+	}
+	moved := []AlertSighting{{Key: "parked|o/a#7", Kind: "Parked issue",
+		Message: "o/a/build: parked #7", Occurrence: "2026-11-25T09:00:00Z"}}
+	if err := s.ObserveAlerts(alertTime(11), moved); err != nil {
+		t.Fatal(err)
+	}
+	open, err := s.OpenAlerts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(open) != 1 || open[0].Occurrence != "2026-11-25T09:00:00Z" {
+		t.Fatalf("open = %+v, want only the superseding occurrence", open)
+	}
+}
