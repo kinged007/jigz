@@ -68,3 +68,23 @@ func TestFailureStreakRestartsAfterASuccess(t *testing.T) {
 		t.Fatalf("streaks = %+v, want a new streak starting 2026-11-20", got)
 	}
 }
+
+// A streak longer than the query window keeps its original start: the
+// window edge must not advance the occurrence, or a dismissal would
+// reappear daily as a "new" occurrence.
+func TestFailureStreakStartSurvivesTheWindowEdge(t *testing.T) {
+	s := open(t)
+	for i, started := range []string{
+		"2026-10-20T00:00:00Z", "2026-10-25T00:00:00Z", "2026-10-30T00:00:00Z",
+		"2026-11-05T00:00:00Z", "2026-11-10T00:00:00Z", "2026-11-15T00:00:00Z",
+	} {
+		insertStreakRun(t, s, i+1, "failed", started)
+	}
+	got, err := s.FailureStreaks(2, "2026-11-01T00:00:00Z")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Count != 6 || got[0].StreakStart != "2026-10-20T00:00:00Z" {
+		t.Fatalf("streaks = %+v, want one streak of 6 starting 2026-10-20", got)
+	}
+}
