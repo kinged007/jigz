@@ -310,7 +310,7 @@ func TestEnsureGitignoreKeepsConfigTrackable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"data/", "logs/", "workspaces/", ".env.loop*", "*.log", "*.db"} {
+	for _, want := range []string{"data/", "logs/", "workspaces/", ".env", ".env.loop*", "*.log", "*.db"} {
 		if !strings.Contains(string(raw), want+"\n") {
 			t.Errorf(".jigz/.gitignore lacks %q:\n%s", want, raw)
 		}

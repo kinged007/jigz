@@ -33,6 +33,9 @@ func runSetup(dir, repo string, asJSON, skipBuild bool) {
 	if err != nil {
 		fatal(err)
 	}
+	if err := loadRepoEnv(abs); err != nil {
+		fatal(err)
+	}
 	config.MigrateRepoDir(abs)
 	// Dogfooding is supported: setup runs in this checkout like any other
 	// repo. Everything it writes lands under .jigz/, where .jigz/.gitignore
@@ -447,6 +450,14 @@ func runSetupJSON(dir, repo string, skipBuild bool) {
 		}, err)
 		return
 	}
+	if err := loadRepoEnv(abs); err != nil {
+		printSetupJSONAndFatal(&setupResult{
+			Created: []setupCreated{}, Skipped: []setupSkipped{}, Removed: []string{},
+			SyncedLabels: []setupLabelResult{}, Warnings: []string{}, Errors: []string{},
+			Engine: setupEngineInfo{},
+		}, err)
+		return
+	}
 	config.MigrateRepoDir(abs)
 	res := &setupResult{
 		Created: []setupCreated{}, Skipped: []setupSkipped{}, Removed: []string{},
@@ -712,6 +723,7 @@ const gitignoreBody = `# Jigz run state. Config, workflows and scripts are track
 data/
 logs/
 workspaces/
+.env
 .env.loop*
 *.log
 *.db

@@ -11,6 +11,7 @@ import (
 
 	"github.com/kinged007/jigz/internal/loopsrc"
 	"github.com/kinged007/jigz/internal/rollup"
+	"github.com/kinged007/jigz/internal/store"
 	"github.com/kinged007/jigz/internal/supervise"
 )
 
@@ -160,6 +161,7 @@ func (a *app) dbAlerts(projects []opsProject) []alert {
 				out = append(out, alert{"err", "Failure streak", msg, "/runs?" + q.Encode()})
 			}
 		}
+		out = append(out, parkAlerts(a.store, known)...)
 	}
 	c.at, c.out = time.Now(), out
 	return out
@@ -168,30 +170,52 @@ func (a *app) dbAlerts(projects []opsProject) []alert {
 // loopDBAlerts gives the budget holds and parked issues of one loop, as
 // its database lists them.
 func loopDBAlerts(l rollup.Loop) []alert {
-	return heldAlerts(l, l.BudgetHeld, l.Parked)
+	return heldAlerts(l, l.BudgetHeld, l.Parked, " (see Held below)")
 }
 
-func heldAlerts(l rollup.Loop, budget, parked []rollup.Held) []alert {
+// parkAlerts surfaces the issues Jigz parked after a non-retryable
+// failure: one alert per park, naming the failure class and the
+// one-line fix, next to the engine's own parked issues above.
+func parkAlerts(st *store.Store, known map[string]bool) []alert {
+	parks, err := st.ActiveParks()
+	if err != nil {
+		return nil
+	}
+	var out []alert
+	for _, p := range parks {
+		if !known[p.Project] {
+			continue
+		}
+		q := url.Values{"project": {p.Project}, "workflow": {p.Workflow}, "issue": {p.IssueID}}
+		msg := fmt.Sprintf("%s/%s#%s [%s]: %s", p.Project, p.Workflow, p.IssueID, p.Class, p.Fix)
+		out = append(out, alert{"err", "Non-retryable failure", msg, "/runs?" + q.Encode()})
+	}
+	return out
+}
+
+func heldAlerts(l rollup.Loop, budget, parked []rollup.Held, suffix string) []alert {
 	var out []alert
 	for _, q := range []struct {
-		items      []rollup.Held
-		kind, what string
+		items              []rollup.Held
+		kind, what, anchor string
 	}{
-		{budget, "Budget hold", "held by the budget"},
-		{parked, "Parked issue", "parked"},
+		{budget, "Budget hold", "held by the budget", "budget"},
+		{parked, "Parked issue", "parked", "parked"},
 	} {
 		items := slices.Clone(q.items)
 		slices.SortFunc(items, func(a, b rollup.Held) int { return strings.Compare(a.ID, b.ID) })
 		var parts []string
 		for _, h := range items {
-			item := "#" + h.ID
+			item := h.Label()
 			if h.Reason != "" {
 				item += " (" + trunc(h.Reason, 80) + ")"
 			}
 			parts = append(parts, item)
 		}
 		if len(parts) > 0 {
-			out = append(out, alert{"warn", q.kind, fmt.Sprintf("%s/%s: %s %s", l.Repo, l.Loop, q.what, strings.Join(parts, ", ")), "/projects/" + l.Repo})
+			msg := fmt.Sprintf("%s/%s: %s %s", l.Repo, l.Loop, q.what, strings.Join(parts, ", ")) + suffix
+			href := "/projects/" + l.Repo + "#held-" + l.Loop + "-" + q.anchor
+			out = append(out, alert{"warn", q.kind, msg, href})
 		}
 	}
 	return out

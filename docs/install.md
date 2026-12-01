@@ -37,6 +37,11 @@ that release's `checksums.txt`, and links it onto your `PATH`, so the
 engine's own commands (`validate`, `stats`) work in any shell. `jig setup`,
 `jig` and `jig update` do the same when the engine is missing.
 
+The engine is [kinged007/sortie](https://github.com/kinged007/sortie), a fork
+of [sortie-ai/sortie](https://github.com/sortie-ai/sortie) with two additional
+features: the `github-pr` tracker and the `pi` agent adapter. Upstream
+releases can be selected instead (see below) but lack those two features.
+
 The engine is a GitHub release, chosen by a repository (`owner/name`) and a
 version tag (`vX.Y.Z`). The default version is `latest`: the binary asks
 the repository which release is latest, so an upgrade reaches an existing
