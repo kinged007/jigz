@@ -25,12 +25,9 @@ var embeddedScripts embed.FS
 // per-file prompts by a reader rebuilt each time.
 var promptIn *bufio.Reader
 
-// syncPrompts installs the embedded prompts into
-// <root>/.jigz/workflows/prompts/, next to the loop's config, env and
-// workspaces. A missing file is written and an existing file is never
-// changed or removed, because installed prompts are hand-edited.
-// ponytail: no version stamp, so a file left untouched but outdated by a
-// binary upgrade is never noticed; delete it and re-run setup.
+// syncPrompts fills in the prompts that are not installed: a present file
+// is left alone, because installed prompts are hand-edited. A file the
+// shipped set drops is kept, so a project that still routes to it works.
 //
 // A root written by the hub source holds only the files the hub served,
 // so nothing is installed there.
@@ -79,23 +76,6 @@ func syncScripts(root string) string {
 		fatal(err)
 	}
 	return dest
-}
-
-// warnStalePrompts names the installed plan and build prompts that differ
-// from the shipped copies. Existing installs keep their old prompts, and an
-// old build.md that does not remove agent:plan-build would re-dispatch an
-// issue.
-func warnStalePrompts(root string) {
-	for _, name := range []string{"plan.md", "build.md"} {
-		cur, err := os.ReadFile(filepath.Join(root, ".jigz", "workflows", "prompts", name))
-		if err != nil {
-			continue
-		}
-		want, err := embeddedWorkflows.ReadFile("workflows/prompts/" + name)
-		if err == nil && string(cur) != string(want) {
-			fmt.Fprintf(os.Stderr, "note: .jigz/workflows/prompts/%s differs from the shipped copy; diff it or delete it and rerun setup to take the shipped version.\n", name)
-		}
-	}
 }
 
 func writeIfMissing(fsys fs.FS, dest, src string) {

@@ -56,8 +56,29 @@ func TestLoopAlertsFromTheDatabase(t *testing.T) {
 	l := rollup.Reader{}.Loop("acme/app", "build", path, true, nil, true)
 	got := loopDBAlerts(l)
 	if len(got) != 2 ||
-		got[0].Kind != "Budget hold" || got[0].Msg != "acme/app/build: held by the budget #1 (db budget)" ||
-		got[1].Kind != "Parked issue" || got[1].Msg != "acme/app/build: parked #2 (db parked)" {
+		got[0].Kind != "Budget hold" || got[0].Msg != "acme/app/build: held by the budget #1 (db budget) (see Held below)" ||
+		got[0].Href != "/projects/acme/app#held-build-budget" ||
+		got[1].Kind != "Parked issue" || got[1].Msg != "acme/app/build: parked #2 (db parked) (see Held below)" ||
+		got[1].Href != "/projects/acme/app#held-build-parked" {
 		t.Errorf("alerts = %+v", got)
+	}
+}
+
+// TestBudgetHoldsOmitHeldHint keeps the Usage page honest: it has no Held
+// block, so its budget alerts must not claim "(see Held below)".
+func TestBudgetHoldsOmitHeldHint(t *testing.T) {
+	l := rollup.Loop{
+		Repo:       "acme/app",
+		Loop:       "build",
+		BudgetHeld: []rollup.Held{{ID: "1", Reason: "db budget"}},
+		Parked:     []rollup.Held{{ID: "2", Reason: "db parked"}},
+	}
+	got := budgetHolds([]rollup.Loop{l})
+	if len(got) != 1 || got[0].Kind != "Budget hold" ||
+		got[0].Href != "/projects/acme/app#held-build-budget" {
+		t.Fatalf("holds = %+v, want one budget hold linking at the project page", got)
+	}
+	if strings.Contains(got[0].Msg, "Held") {
+		t.Errorf("usage hold msg %q names a Held section the Usage page lacks", got[0].Msg)
 	}
 }

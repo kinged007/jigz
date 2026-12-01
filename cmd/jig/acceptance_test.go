@@ -751,6 +751,11 @@ func TestAcceptanceUpstreamEngine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The enrollment reports the release the machine resolves, not the
+	// word "latest" a tracked configuration names.
+	if spec, err = engine.ResolveTag(spec); err != nil {
+		t.Fatal(err)
+	}
 	loopBin := buildLoop(t)
 
 	const (
@@ -954,6 +959,11 @@ func TestAcceptanceConnected(t *testing.T) {
 	engineBin := acceptanceEngine(t)
 	spec, err := engine.Configured()
 	if err != nil {
+		t.Fatal(err)
+	}
+	// The enrollment reports the release the machine resolves, not the
+	// word "latest" a tracked configuration names.
+	if spec, err = engine.ResolveTag(spec); err != nil {
 		t.Fatal(err)
 	}
 	loopBin := buildLoop(t)
@@ -1474,12 +1484,17 @@ func acceptanceEngine(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if spec.Tag == "latest" {
+		if spec, err = engine.ResolveTag(spec); err != nil {
+			t.Fatalf("resolve the latest engine release: %v", err)
+		}
+	}
 	var bin string
 	switch {
 	case os.Getenv("JIG_ENGINE_BIN") != "":
 		bin = os.Getenv("JIG_ENGINE_BIN")
-	case engine.Installed(engine.ShareDirs(), spec) != "":
-		bin = engine.Installed(engine.ShareDirs(), spec)
+	case engine.Installed(engine.ShareDirs(), spec, true) != "":
+		bin = engine.Installed(engine.ShareDirs(), spec, true)
 	default:
 		p, err := engine.Fetch(spec)
 		if err != nil {

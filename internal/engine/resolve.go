@@ -88,7 +88,13 @@ func ShareDirs(bins ...string) []string {
 // Installed is the engine for spec in one of dirs, or "" when there is none.
 // It skips symlinks: the bin/sortie link is built from this lookup, so
 // following it here would resolve back to whatever a PATH hit pointed at.
-func Installed(dirs []string, spec Spec) string {
+// A "latest" spec is answered only when pinned: an unpinned engine in a
+// share directory is the version a previous lookup resolved, and answering
+// with it would hold that version until the next pin.
+func Installed(dirs []string, spec Spec, pinned bool) string {
+	if spec.Tag == "latest" && !pinned {
+		return ""
+	}
 	for _, dir := range dirs {
 		p := spec.CachePath(dir)
 		if st, err := os.Lstat(p); err == nil && st.Mode().IsRegular() {
@@ -160,10 +166,17 @@ func ResolveIn(dirs []string) (bin string, unpinned bool, err error) {
 	if err != nil {
 		return "", false, err
 	}
-	if p := Installed(dirs, spec); p != "" {
+	if p := Installed(dirs, spec, spec.Tag != "latest"); p != "" {
 		return p, false, nil
 	}
-	p, dlErr := downloadOnce(spec)
+	// A tracked repository is asked which release is latest first, so an
+	// existing install moves to it instead of holding the version it was
+	// built with. The messages below still name what was configured.
+	download := spec
+	if resolved, err := ResolveTag(spec); err == nil {
+		download = resolved
+	}
+	p, dlErr := downloadOnce(download)
 	if dlErr == nil {
 		return p, false, nil
 	}
