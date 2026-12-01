@@ -48,6 +48,11 @@ func (a *app) startHistory() (stop func()) {
 		defer close(enrichDone)
 		a.enricher.Run(ctx)
 	}()
+	alertsDone := make(chan struct{})
+	go func() {
+		defer close(alertsDone)
+		a.observeAlerts(ctx)
+	}()
 	questionsDone := make(chan struct{})
 	go func() {
 		defer close(questionsDone)
@@ -56,7 +61,7 @@ func (a *app) startHistory() (stop func()) {
 	return func() {
 		cancel()
 		wait := time.After(10 * time.Second)
-		for _, ch := range []chan struct{}{done, enrichDone, questionsDone} {
+		for _, ch := range []chan struct{}{done, enrichDone, alertsDone, questionsDone} {
 			select {
 			case <-ch:
 			case <-wait:

@@ -112,6 +112,15 @@ reconciles them when it re-dispatches the re-queued item. The restart
 refuses, changing nothing, when the item is mid-run, claimed by a live
 session, or owned by another loop.
 
+The dashboard lists a parked item as an alert until its cause clears, and
+each alert can be dismissed for the occurrence shown (see
+[Dismissing alerts](dashboard.md#dismissing-alerts)). A dismissal is
+keyed on the occurrence, not the message: dismissing an item parked on
+24 Nov hides that occurrence, and the item going round the loop and being
+parked again on 26 Nov shows a new alert for the new occurrence. A later
+success followed by a new failure streak likewise alerts again, while
+further failures in the same streak do not re-alert.
+
 Questions carry no label of their own: there is no `agent:question` or
 `needs-answer` label. An agent asks with an HTML comment block in an
 issue comment, and a blocking question parks the item by adding

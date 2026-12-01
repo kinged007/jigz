@@ -206,6 +206,23 @@ var migrations = []string{
 		PRIMARY KEY (project, workflow, issue_id)
 	);
 	CREATE INDEX issue_parks_active ON issue_parks (cleared);`,
+	`CREATE TABLE alerts (
+		key         TEXT NOT NULL,
+		occurrence  TEXT NOT NULL,
+		kind        TEXT NOT NULL DEFAULT '',
+		project     TEXT NOT NULL DEFAULT '',
+		subject     TEXT NOT NULL DEFAULT '',
+		message     TEXT NOT NULL DEFAULT '',
+		first_seen  TEXT NOT NULL,
+		last_seen   TEXT NOT NULL,
+		resolved_at TEXT NOT NULL DEFAULT '',
+		dismissed_at TEXT NOT NULL DEFAULT '',
+		dismissed_by TEXT NOT NULL DEFAULT '',
+		PRIMARY KEY (key, occurrence)
+	);
+	CREATE INDEX alerts_open ON alerts (resolved_at);
+	CREATE INDEX alerts_dismissed ON alerts (dismissed_at);`,
+	`CREATE INDEX runs_cache_issue_started ON runs_cache (project, workflow, issue_id, started_at, run_id);`,
 }
 
 // Open opens dir/history.db, creating the directory and the database, and

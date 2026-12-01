@@ -74,8 +74,8 @@ func TestAlertHrefsResolveToTheirSubjects(t *testing.T) {
 		Loops:    []opsLoop{{L: &loop}},
 	}}
 	alerts := (&app{store: st}).dbAlerts(projects)
-	if len(alerts) != 3 {
-		t.Fatalf("alerts = %+v, want 2 held + 1 streak", alerts)
+	if len(alerts) != 4 {
+		t.Fatalf("alerts = %+v, want 2 budget + 1 parked + 1 streak", alerts)
 	}
 
 	// Drive the production filter the project page uses: detail builds Rows

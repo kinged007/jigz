@@ -320,6 +320,9 @@ type opsView struct {
 	Retrying  int
 	Projects  []opsProject
 	Alerts    []alert
+	// Dismissed lists the dismissed occurrences, newest first, under a
+	// collapsed area of the Operations page.
+	Dismissed []dismissedAlert
 	// Audit is the newest audit rows, empty when the viewer may not see
 	// them or the history is unavailable.
 	Audit []store.AuditEntry
@@ -410,7 +413,7 @@ func (a *app) opsFor(r *http.Request, msg, errMsg string) pageData {
 	v.Retrying = v.Active - d.Fleet.Running
 	d.Ops = v
 	d.Ops.Projects = a.opsProjects(d)
-	d.Ops.Alerts = a.opsAlerts(d, d.Ops.Projects)
+	d.Ops.Alerts, d.Ops.Dismissed = a.opsAlerts(d, d.Ops.Projects)
 	if a.store != nil {
 		d.Ops.Week = a.tokensBy(now.UTC().AddDate(0, 0, -7).Format(tsLayout))[""]
 		if rows, err := a.store.Audit(auditRows); err == nil && !d.Hide.HidesSection("audit_log") {

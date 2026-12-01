@@ -31,6 +31,8 @@ func init() {
 	routeTable = []route{
 		{"GET /{$}", "operations", "", (*app).page},
 		{"GET /live", "operations", "", (*app).live},
+		{"/alerts/dismiss", "operations", "", (*app).alertDismiss},
+		{"/alerts/restore", "operations", "", (*app).alertRestore},
 		{"GET /status", pageShared, "", (*app).status},
 		{"GET /usage", "usage", "", (*app).usage},
 		{"GET /runs", "runs", "", (*app).runs},
