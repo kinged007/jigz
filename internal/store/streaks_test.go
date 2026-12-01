@@ -88,3 +88,22 @@ func TestFailureStreakStartSurvivesTheWindowEdge(t *testing.T) {
 		t.Fatalf("streaks = %+v, want one streak of 6 starting 2026-10-20", got)
 	}
 }
+
+// A run starting exactly at the window edge is counted once: the window
+// query covers started_at >= since, so the first walk-back page stays
+// strictly older.
+func TestFailureStreakBoundaryRunCountedOnce(t *testing.T) {
+	s := open(t)
+	for i, started := range []string{
+		"2026-10-20T00:00:00Z", "2026-11-01T00:00:00Z", "2026-11-05T00:00:00Z",
+	} {
+		insertStreakRun(t, s, i+1, "failed", started)
+	}
+	got, err := s.FailureStreaks(2, "2026-11-01T00:00:00Z")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Count != 3 || got[0].StreakStart != "2026-10-20T00:00:00Z" {
+		t.Fatalf("streaks = %+v, want one streak of 3 starting 2026-10-20", got)
+	}
+}

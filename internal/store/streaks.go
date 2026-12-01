@@ -71,15 +71,30 @@ func (s *Store) FailureStreaks(atLeast int, since string) ([]Streak, error) {
 		if !openEnded[i] {
 			continue
 		}
-		cursor, cursorRun := since, 1<<62
+		cursor, cursorRun := since, 0
+		first := true
 	walkback:
 		for {
-			older, err := s.db.Query(`SELECT status, started_at, run_id FROM runs_cache
+			var olderStr string
+			var args []any
+			if first {
+				// The window query already counted started_at >= since,
+				// so the first walk-back page is strictly older.
+				olderStr = `SELECT status, started_at, run_id FROM runs_cache
+				WHERE project = ? AND workflow = ? AND issue_id = ?
+				AND started_at < ?
+				ORDER BY started_at DESC, run_id DESC LIMIT ?`
+				args = []any{streak.Project, streak.Workflow, streak.IssueID, cursor, streakWalkbackBatch}
+				first = false
+			} else {
+				olderStr = `SELECT status, started_at, run_id FROM runs_cache
 				WHERE project = ? AND workflow = ? AND issue_id = ?
 				AND (started_at < ? OR (started_at = ? AND run_id < ?))
-				ORDER BY started_at DESC, run_id DESC LIMIT ?`,
-				streak.Project, streak.Workflow, streak.IssueID,
-				cursor, cursor, cursorRun, streakWalkbackBatch)
+				ORDER BY started_at DESC, run_id DESC LIMIT ?`
+				args = []any{streak.Project, streak.Workflow, streak.IssueID,
+					cursor, cursor, cursorRun, streakWalkbackBatch}
+			}
+			older, err := s.db.Query(olderStr, args...)
 			if err != nil {
 				return nil, err
 			}
