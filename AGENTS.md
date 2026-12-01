@@ -21,7 +21,9 @@ CI (`.github/workflows/ci.yml`) runs all of the above on `push` to `main` and on
 
 ## Branch / PR workflow
 
-- Do not push to `main`. Create a branch and open a PR.
+- `main` is the default branch. Every PR targets `main`. Releases are tagged from `main`.
+- Do not push to `main` directly. Create a branch and open a PR against `main`.
+- `dev` is retired; do not target it for fleet PRs or releases.
 - One PR per concern; keep commits focused.
 - CI must pass before merge. Use `gh pr create` / `gh pr view`.
 
