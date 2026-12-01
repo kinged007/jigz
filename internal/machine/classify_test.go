@@ -15,6 +15,7 @@ func TestClassify(t *testing.T) {
 		{"auth not logged in", "Not logged in · Please run /login", FailureAuth, false},
 		{"auth credential unverified virtual key", "agent session start: agent: credential_unverified: the agent runtime did not complete a credential verification request: virtual key is required. Provide a virtual key via the x-bf-vk header.", FailureAuth, false},
 		{"auth credential unverified sentence", "The agent could not confirm its credential before the first turn: boom.", FailureAuth, false},
+		{"auth credential refused could not be confirmed", "The agent's credential was refused or could not be confirmed: virtual key is required. Provide a virtual key via the x-bf-vk header.", FailureAuth, false},
 		{"credential unverified with network cause", "agent session start: agent: credential_unverified: the agent runtime did not complete a credential verification request: connection refused", FailureTransient, true},
 		{"cli version refused", "OpenCode 1.18.29 is not supported; install OpenCode 2.x, published on npm as @opencode/cli", FailureCLIVersion, false},
 		{"cli no version", "the opencode command reported no version that can be read: usage: opencode", FailureCLIVersion, false},

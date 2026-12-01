@@ -76,7 +76,7 @@ var BuiltinTransient = regexp.MustCompile(`(?i)timed? ?out|deadline exceeded|tem
 // the sentence form of the run history. The cause that follows is
 // provider specific (a missing virtual key, a refused key), so the
 // wording alone marks the failure as an authentication problem.
-var builtinCredentialUnverified = regexp.MustCompile(`(?i)credential_unverified|could not confirm its credential`)
+var builtinCredentialUnverified = regexp.MustCompile(`(?i)credential_unverified|could not (?:confirm its credential|be confirmed)`)
 
 // Classify names why one attempt failed from its stored error text.
 // Precedence is fixed: usage limit first (as in IsUnusable), then
