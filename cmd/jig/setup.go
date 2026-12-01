@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"github.com/kinged007/jigz/internal/config"
@@ -39,8 +38,9 @@ func runSetup(dir, repo string, asJSON, skipBuild bool) {
 	}
 	config.MigrateRepoDir(abs)
 	// Dogfooding is supported: setup runs in this checkout like any other
-	// repo. Everything it writes lands under .jigz/, which
-	// ensureGitignore keeps untracked.
+	// repo. Everything it writes lands under .jigz/, where .jigz/.gitignore
+	// keeps the run state out of git and leaves the config and workflows
+	// trackable.
 	if _, err := exec.LookPath("gh"); err != nil {
 		fatal(fmt.Errorf("gh CLI not found"))
 	}
@@ -69,7 +69,6 @@ func runSetup(dir, repo string, asJSON, skipBuild bool) {
 		fmt.Println("created", path)
 	}
 	syncPrompts(abs)
-	warnStalePrompts(abs)
 	fmt.Println("prompts ready in", filepath.Join(abs, ".jigz", "workflows", "prompts"))
 	if !skipBuild {
 		sum, err := generateAll(abs)
@@ -93,12 +92,15 @@ func runSetup(dir, repo string, asJSON, skipBuild bool) {
 	if err := os.MkdirAll(filepath.Join(abs, ".jigz", "data"), 0o755); err != nil {
 		fatal(err)
 	}
-	ensureGitignore(abs)
-	// Labels come from the config file only: list entries under
-	// `labels:`, re-run setup, and they are created. Sync is additive;
-	// labels absent from the list are left alone. An existing label whose
-	// colour or description differs is a hand edit, so it is confirmed
-	// before being overwritten.
+	if ensureGitignore(abs) {
+		fmt.Println("wrote", filepath.Join(abs, ".jigz", ".gitignore"))
+	}
+	// Labels are the built-in set merged with the config's labels: list,
+	// so a fresh config creates every label its prompts use and a
+	// hand-written entry overrides one. Sync is additive; labels the two
+	// lists do not name are left alone. An existing label whose colour or
+	// description differs is a hand edit, so it is confirmed before being
+	// overwritten.
 	if skipBuild {
 		return
 	}
@@ -106,7 +108,7 @@ func runSetup(dir, repo string, asJSON, skipBuild bool) {
 		fmt.Fprintln(os.Stderr, "note: .jigz/config.yaml has no work: entries, so no workflow documents are generated; add them (docs/configuration.md \"Fleet and work\") and re-run setup.")
 	}
 	overwriteAll := false
-	for _, l := range cfg.Labels {
+	for _, l := range setupLabels(cfg) {
 		cur, err := labelOn(repo, l.Name)
 		if err != nil {
 			fatal(fmt.Errorf("read label %s: %w", l.Name, err))
@@ -133,9 +135,6 @@ func runSetup(dir, repo string, asJSON, skipBuild bool) {
 			}
 		}
 	}
-	for _, w := range ruleLabelWarnings(cfg) {
-		fmt.Fprintln(os.Stderr, "note:", w)
-	}
 	fmt.Println("labels synced to", repo)
 }
 
@@ -161,60 +160,6 @@ func reportGeneration(root string, sum genSummary) {
 
 func genDocPath(root, loop string) string {
 	return filepath.Join(root, ".jigz", "workflows", "WORKFLOW."+loop+".md")
-}
-
-// ruleLabelWarnings names the dispatch rule labels that are not in the
-// labels list, so the owner adds them with colours and descriptions
-// before the next setup syncs them.
-func ruleLabelWarnings(cfg *config.Config) []string {
-	have := map[string]bool{}
-	for _, l := range cfg.Labels {
-		have[l.Name] = true
-	}
-	var missing []string
-	seen := map[string]bool{}
-	for _, res := range cfg.Resolve() {
-		for _, r := range res.Rules {
-			for _, l := range r.Labels {
-				if !have[l] && !seen[l] {
-					seen[l] = true
-					missing = append(missing, l)
-				}
-			}
-		}
-		if res.QueryFilter != "" {
-			for _, l := range queryLabels(res.QueryFilter) {
-				if !have[l] && !seen[l] {
-					seen[l] = true
-					missing = append(missing, l)
-				}
-			}
-		}
-	}
-	sort.Strings(missing)
-	var out []string
-	for _, l := range missing {
-		out = append(out, fmt.Sprintf("label %q is used by a work entry but is not in the labels list of .jigz/config.yaml, so setup does not create it", l))
-	}
-	return out
-}
-
-// queryLabels extracts the label names from a tracker query filter.
-func queryLabels(q string) []string {
-	var out []string
-	for _, field := range strings.Fields(q) {
-		f := strings.TrimPrefix(field, "-")
-		v, ok := strings.CutPrefix(f, "label:")
-		if !ok {
-			continue
-		}
-		for _, l := range strings.Split(strings.Trim(v, "\"'"), ",") {
-			if l = strings.Trim(l, "\"'"); l != "" {
-				out = append(out, l)
-			}
-		}
-	}
-	return out
 }
 
 type setupCreated struct {
@@ -264,7 +209,7 @@ func machineTemplateBody() string {
 		"# override this block.\n" +
 		"#engine:\n" +
 		"#  repo: kinged007/sortie\n" +
-		"#  version: v1.28.1\n" +
+		"#  version: v1.31.0-pi.github-pr.1\n" +
 		"#\n" +
 		"# Dashboard pages and sections to hide. Nothing is hidden by default;\n" +
 		"# hidden pages and their routes answer 404. Full name lists are in\n" +
@@ -307,9 +252,10 @@ func ensureMachineFile() (path string, created bool, err error) {
 	return path, true, nil
 }
 
-// scaffoldLabels fill the labels: list of the config.yaml that setup
-// writes when the file is missing. Setup reads the list back from the
-// file, so editing the file changes which labels are created.
+// scaffoldLabels are the labels every setup syncs: the triggers a shipped
+// prompt names, the states a loop writes, and the priorities. They are
+// merged with the labels: list of .jigz/config.yaml, which overrides a
+// colour or description and adds its own entries.
 //
 // Three roles, one colour each: a yellow trigger starts a loop, in-progress
 // is the claim an agent holds while it works, agent:done is the state an
@@ -331,6 +277,26 @@ var scaffoldLabels = []config.Label{
 	{Name: "P1", Color: "f9826c", Description: "Priority: high"},
 	{Name: "P2", Color: "fbca04", Description: "Priority: normal"},
 	{Name: "P3", Color: "ededed", Description: "Priority: lowest"},
+}
+
+// setupLabels merges the built-in labels with the config's labels: list.
+// A name in the config replaces the built-in entry, so its colour and
+// description win, and a name the built-ins do not have is added.
+func setupLabels(cfg *config.Config) []config.Label {
+	out := append([]config.Label{}, scaffoldLabels...)
+	index := map[string]int{}
+	for i, l := range out {
+		index[l.Name] = i
+	}
+	for _, l := range cfg.Labels {
+		if i, ok := index[l.Name]; ok {
+			out[i] = l
+			continue
+		}
+		index[l.Name] = len(out)
+		out = append(out, l)
+	}
+	return out
 }
 
 // configTemplateBody builds the first .jigz/config.yaml `jig setup`
@@ -367,13 +333,12 @@ func configTemplateBody(repo string) string {
 		"#  enabled: true\n" +
 		"#  idle_timeout: 15m\n" +
 		"#  wake_interval: 1h\n"
-	labelsBody := ""
-	for _, l := range scaffoldLabels {
-		labelsBody += fmt.Sprintf("- {name: %q, color: %q, description: %q}\n", l.Name, l.Color, l.Description)
-	}
 	body += "# GitHub labels setup ensures exist (create-or-edit; others left alone).\n" +
-		"# Add a custom loop's labels here, then re-run setup.\n" +
-		"labels:\n" + labelsBody
+		"# The triggers, states and priorities jig uses are built in; list a\n" +
+		"# label here only to add one or to change a built-in colour or\n" +
+		"# description.\n" +
+		"#labels:\n" +
+		"#- {name: \"agent:triage\", color: \"fbca04\", description: \"Trigger: triage this issue\"}\n"
 	// Generation derives the states, hooks, db path and runtime values of
 	// a work entry, so they are not repeated here. The tracker api_key
 	// line is commented out: without it the loops use the token chain.
@@ -562,18 +527,6 @@ func runSetupJSON(dir, repo string, skipBuild bool) {
 	} else if p := syncScripts(abs); p != "" {
 		res.Created = append(res.Created, setupCreated{Path: p, Kind: "script"})
 	}
-	// Stale prompts.
-	for _, name := range []string{"plan.md", "build.md"} {
-		cur, err := os.ReadFile(filepath.Join(abs, ".jigz", "workflows", "prompts", name))
-		if err != nil {
-			continue
-		}
-		want, err := embeddedWorkflows.ReadFile("workflows/prompts/" + name)
-		if err == nil && string(cur) != string(want) {
-			msg := fmt.Sprintf("note: .jigz/workflows/prompts/%s differs from the shipped copy; diff it or delete it and rerun setup to take the shipped version.", name)
-			res.Warnings = append(res.Warnings, msg)
-		}
-	}
 	// Engine.
 	if p, err := resolveSortieBin(); err != nil {
 		msg := err.Error()
@@ -597,9 +550,8 @@ func runSetupJSON(dir, repo string, skipBuild bool) {
 	if len(cfg.Work) == 0 {
 		res.Warnings = append(res.Warnings, "config has no work: entries, so no workflow documents are generated; add them (docs/configuration.md \"Fleet and work\") and re-run setup.")
 	}
-	res.Warnings = append(res.Warnings, ruleLabelWarnings(cfg)...)
-	// Labels.
-	for _, l := range cfg.Labels {
+	// Labels: the built-in set merged with the config's list.
+	for _, l := range setupLabels(cfg) {
 		cur, err := labelOn(repo, l.Name)
 		if err != nil {
 			// Fatal read error (e.g. bad token, missing repo, permissions).
@@ -700,70 +652,21 @@ func writeIfMissingJSON(fsys fs.FS, dest, src, kind string, res *setupResult) {
 	res.Created = append(res.Created, setupCreated{Path: dest, Kind: kind})
 }
 
+// ensureGitignoreJSON is ensureGitignore for --json. A file written by an
+// older setup, the one in the repository root, is left where it is: the
+// owner may rely on it.
 func ensureGitignoreJSON(dir string, res *setupResult) {
-	path := filepath.Join(dir, ".gitignore")
-	raw, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
-		printSetupJSONAndFatal(res, fmt.Errorf("read .gitignore: %w", err))
+	path := filepath.Join(dir, ".jigz", ".gitignore")
+	if _, err := os.Stat(path); err == nil {
+		res.Skipped = append(res.Skipped, setupSkipped{Path: path, Reason: "exists"})
 		return
 	}
-	var selective bool
-	have := map[string]bool{}
-	for _, line := range strings.Split(string(raw), "\n") {
-		t := strings.TrimSpace(line)
-		have[t] = true
-		if strings.HasPrefix(t, "!") && strings.Contains(t, ".jigz") {
-			selective = true
-		}
-	}
-	if selective {
-		if have["jigz-*.db"] {
-			res.Skipped = append(res.Skipped, setupSkipped{Path: path, Reason: "selective-tracked"})
-			return
-		}
-		if err := appendDBIgnore(path, string(raw)); err != nil {
-			printSetupJSONAndFatal(res, fmt.Errorf("write .gitignore: %w", err))
-			return
-		}
-		res.Created = append(res.Created, setupCreated{Path: path, Kind: "gitignore"})
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		printSetupJSONAndFatal(res, fmt.Errorf("write %s: %w", path, err))
 		return
 	}
-	want := []string{".jigz/", "/jig"}
-	old := map[string]bool{}
-	for _, e := range oldGitignoreEntries {
-		old[e] = true
-	}
-	var kept []string
-	var dropped bool
-	for _, line := range strings.Split(string(raw), "\n") {
-		if old[strings.TrimSpace(line)] {
-			dropped = true
-			continue
-		}
-		kept = append(kept, line)
-	}
-	var missing []string
-	for _, w := range want {
-		if !have[w] {
-			missing = append(missing, w)
-		}
-	}
-	if len(missing) == 0 && !dropped {
-		res.Skipped = append(res.Skipped, setupSkipped{Path: path, Reason: "already-ignored"})
-		return
-	}
-	out := strings.TrimRight(strings.Join(kept, "\n"), "\n")
-	if len(out) > 0 {
-		out += "\n"
-	}
-	if !have["# Jigz local state (added by jig setup)"] {
-		out += "# Jigz local state (added by jig setup)\n"
-	}
-	for _, m := range missing {
-		out += m + "\n"
-	}
-	if err := os.WriteFile(path, []byte(out), 0o644); err != nil {
-		printSetupJSONAndFatal(res, fmt.Errorf("write .gitignore: %w", err))
+	if err := os.WriteFile(path, []byte(gitignoreBody), 0o644); err != nil {
+		printSetupJSONAndFatal(res, fmt.Errorf("write %s: %w", path, err))
 		return
 	}
 	res.Created = append(res.Created, setupCreated{Path: path, Kind: "gitignore"})
@@ -812,95 +715,35 @@ var oldGitignoreEntries = []string{
 	"jig", "jigz",
 }
 
-// selectiveGitignore replaces `.jigz/` for teams that share loop config
-// in git. Only track config.yaml with `token: ""` — secrets stay in env.
-// (`.jigz/*` rather than `.jigz/` so the `!` re-includes take effect:
-// git never descends into an excluded directory.)
-const selectiveGitignore = `# jig: track shared config, ignore run state
-.jigz/*
-!.jigz/config.yaml
-!.jigz/workflows/
-jigz-*.db`
+// gitignoreBody is the .jigz/.gitignore setup writes when it is missing.
+// The entries are relative to .jigz/ and cover the loop's run state only:
+// config.yaml, workflows/ and scripts/ stay tracked, so a repo can commit
+// and share them.
+const gitignoreBody = `# Jigz run state. Config, workflows and scripts are tracked.
+data/
+logs/
+workspaces/
+.env
+.env.loop*
+*.log
+*.db
+`
 
-// appendDBIgnore appends the jigz-*.db ignore on its own line and
-// writes the result to path.
-func appendDBIgnore(path, content string) error {
-	out := content
-	if out != "" && !strings.HasSuffix(out, "\n") {
-		out += "\n"
+// ensureGitignore writes <dir>/.jigz/.gitignore with the run-state entries
+// when it is missing, and never changes it afterwards: what a repository
+// tracks is the owner's decision, so a removed line stays removed. The
+// repository's own .gitignore is not touched, so a `.jigz/` entry there is
+// left as the owner put it.
+func ensureGitignore(dir string) (created bool) {
+	path := filepath.Join(dir, ".jigz", ".gitignore")
+	if _, err := os.Stat(path); err == nil {
+		return false
 	}
-	out += "jigz-*.db\n"
-	return os.WriteFile(path, []byte(out), 0o644)
-}
-
-// ensureGitignore ignores .jigz/ wholesale — generated env, workspaces,
-// db files, and local config all stay untracked — creating .gitignore if
-// missing. Stale lines from the old granular scheme are removed. When the
-// file re-includes parts of .jigz/ via negations the user tracks
-// selectively on purpose, so those lines are left alone and a missing
-// jigz-*.db ignore is appended.
-func ensureGitignore(dir string) {
-	path := filepath.Join(dir, ".gitignore")
-	raw, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
-		fatal(fmt.Errorf("read .gitignore: %w", err))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		fatal(fmt.Errorf("write %s: %w", path, err))
 	}
-	var selective bool
-	have := map[string]bool{}
-	for _, line := range strings.Split(string(raw), "\n") {
-		t := strings.TrimSpace(line)
-		have[t] = true
-		if strings.HasPrefix(t, "!") && strings.Contains(t, ".jigz") {
-			selective = true
-		}
+	if err := os.WriteFile(path, []byte(gitignoreBody), 0o644); err != nil {
+		fatal(fmt.Errorf("write %s: %w", path, err))
 	}
-	if selective {
-		if have["jigz-*.db"] {
-			return
-		}
-		if err := appendDBIgnore(path, string(raw)); err != nil {
-			fatal(fmt.Errorf("write .gitignore: %w", err))
-		}
-		fmt.Println("added jigz-*.db to", path)
-		return
-	}
-	want := []string{".jigz/", "/jig"}
-	old := map[string]bool{}
-	for _, e := range oldGitignoreEntries {
-		old[e] = true
-	}
-	var kept []string
-	var dropped bool
-	for _, line := range strings.Split(string(raw), "\n") {
-		if old[strings.TrimSpace(line)] {
-			dropped = true
-			continue
-		}
-		kept = append(kept, line)
-	}
-	var missing []string
-	for _, w := range want {
-		if !have[w] {
-			missing = append(missing, w)
-		}
-	}
-	if len(missing) == 0 && !dropped {
-		fmt.Println(".jigz/ is fully ignored")
-		return
-	}
-	out := strings.TrimRight(strings.Join(kept, "\n"), "\n")
-	if len(out) > 0 {
-		out += "\n"
-	}
-	if !have["# Jigz local state (added by jig setup)"] {
-		out += "# Jigz local state (added by jig setup)\n"
-	}
-	for _, m := range missing {
-		out += m + "\n"
-	}
-	if err := os.WriteFile(path, []byte(out), 0o644); err != nil {
-		fatal(fmt.Errorf("write .gitignore: %w", err))
-	}
-	fmt.Println("updated", path, "— .jigz/ is now fully ignored")
-	fmt.Println("To share loop config in git instead, replace `.jigz/` with:\n" + selectiveGitignore)
+	return true
 }

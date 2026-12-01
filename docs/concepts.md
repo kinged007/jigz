@@ -64,10 +64,10 @@ State moves forward through labels — `build` opens a PR and labels it
 
 ## Labels
 
-The `labels:` list that `jig setup` writes into a new `.jigz/config.yaml`
-holds fifteen labels, one role each. Setup creates exactly the labels listed
-in that file; a config without a `labels:` key creates none. The six triggers
-are applied by a person or a chained agent; P0–P3 are a
+Setup knows fifteen labels, one role each, and creates them in every repo
+it is run in. A `labels:` entry in `.jigz/config.yaml` with one of these
+names changes its colour or description, and any other entry adds a label.
+The six triggers are applied by a person or a chained agent; P0–P3 are a
 person's triage call; the rest are set by the agents themselves.
 
 | Label | Colour | Role |

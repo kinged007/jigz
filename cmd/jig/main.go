@@ -15,17 +15,18 @@ import (
 
 // cmdline is the parsed command line.
 type cmdline struct {
-	setup       bool
-	setupJSON   bool
-	skipBuild   bool
-	repo        string
-	dir         string
-	noDashboard bool
-	unite       bool
-	dashPort    int
-	host        string
-	dumpVersion bool
-	showVersion bool
+	setup         bool
+	setupJSON     bool
+	skipBuild     bool
+	repo          string
+	dir           string
+	noDashboard   bool
+	unite         bool
+	dashPort      int
+	host          string
+	dumpVersion   bool
+	showVersion   bool
+	installEngine bool
 	// remote is "stop", "restart", "status", "cleanup", "wake", "pause", "resume" or "budget" when one of those
 	// subcommands was given, and remoteArgs is everything after it.
 	remote     string
@@ -72,12 +73,14 @@ func parseArgs(argv []string) (cmdline, error) {
 			c.remote = name
 			c.remoteArgs = argv[i+1:]
 			i = len(argv)
-		case "start", "join", "leave":
+		case "start", "join", "leave", "update":
 			c.remote = name
 			c.remoteArgs = argv[i+1:]
 			i = len(argv)
 		case "--dump-version":
 			c.dumpVersion = true
+		case "--install-engine":
+			c.installEngine = true
 		case "--version", "-V":
 			c.showVersion = true
 		case "help", "-h", "--help":
@@ -175,12 +178,17 @@ Control (act on the run serving repo-root, found through the registry)
                                   validation on each workflow
 
 Setup
+  update [repo-root...]
+                                  replace this binary with the latest
+                                  release, then bring every set-up
+                                  repo-root to the same state as setup
   setup [--repo=owner/name] [--json] [--skip-build]
-                                  write the config and prompts when missing,
-                                  generate the workflow files and create the
-                                  labels listed in the config; the repo id
-                                  defaults to the git remote. --skip-build
-                                  leaves out the workflow files and labels.
+                                  write the config, prompts and cleanup
+                                  script when missing, generate the workflow
+                                  files, create the labels and install the
+                                  engine; the repo id defaults to the git
+                                  remote. --skip-build leaves out the
+                                  workflow files and labels.
   join <hub-url> <token> [--name <name>] [--no-service] [--yes]
                                   enroll this machine with a hub and
                                   install the jigd service; token - reads
@@ -205,6 +213,7 @@ Options for the run and for start
 Other
   --version, -V                   print the tool and engine versions
   --dump-version                  print only the engine version
+  --install-engine                download and link the engine, then exit
   --help, -h                      print this help
 
 Settings are in <repo-root>/.jigz/config.yaml.`)
@@ -249,9 +258,22 @@ func run() (code int) {
 	if err != nil {
 		fatal(fmt.Errorf("%w (jig --help lists the commands)", err))
 	}
+	if c.installEngine {
+		// Called by install.sh right after the binary lands, so a fresh
+		// install has the engine on PATH without a separate step.
+		if _, err := resolveSortieBin(); err != nil {
+			fatal(err)
+		}
+		return 0
+	}
 	if c.dumpVersion || c.showVersion {
 		spec, err := engine.Configured()
 		if err != nil {
+			fatal(err)
+		}
+		// A tracked release prints the version an install would run, not
+		// the word "latest".
+		if spec, err = engine.ResolveTag(spec); err != nil {
 			fatal(err)
 		}
 		if c.dumpVersion {
@@ -267,6 +289,10 @@ func run() (code int) {
 	}
 	if c.remote == "start" {
 		return runStart(c.remoteArgs)
+	}
+	if c.remote == "update" {
+		runUpdate(c.remoteArgs)
+		return 0
 	}
 	if c.remote == "join" {
 		runJoin(c.remoteArgs)

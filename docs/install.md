@@ -7,10 +7,17 @@ curl -sSL https://raw.githubusercontent.com/kinged007/jigz/main/install.sh | sh
 ```
 
 That downloads a release binary to `~/.local/bin/jig` and checks
-it against the release's `checksums.txt`. No Go toolchain needed.
+it against the release's `checksums.txt`, then downloads the engine the
+binary tracks and links it onto `PATH` beside it. No Go toolchain needed.
 `./install.sh --prefix DIR` installs to `DIR/bin/jig` instead,
 `--version TAG` pins a release, and `--from-source` builds from a
 checkout.
+
+`jig update` replaces the binary with the latest release and runs the
+steps `setup` runs on every repo root it is given, or on the current
+directory when it names none. A repo root that has no
+`.jigz/config.yaml` is skipped: running setup is what creates one. So an
+upgrade is one command, and `setup` is never needed after the first run.
 
 Already have Go?
 
@@ -24,11 +31,11 @@ prompts use it throughout.
 ### The engine
 
 `jig` is the supervisor. The work is done by the **engine**, a separate
-program that polls GitHub, claims work, and runs the agents. `jig setup`
-downloads the pinned engine release, verifies it against that release's
-`checksums.txt`, and links it onto your `PATH`, so the engine's own
-commands (`validate`, `stats`) work in any shell. A fresh install needs no
-separate engine step.
+program that polls GitHub, claims work, and runs the agents. The install
+script downloads the engine release the binary tracks, verifies it against
+that release's `checksums.txt`, and links it onto your `PATH`, so the
+engine's own commands (`validate`, `stats`) work in any shell. `jig setup`,
+`jig` and `jig update` do the same when the engine is missing.
 
 The engine is [kinged007/sortie](https://github.com/kinged007/sortie), a fork
 of [sortie-ai/sortie](https://github.com/sortie-ai/sortie) with two additional
@@ -36,10 +43,13 @@ features: the `github-pr` tracker and the `pi` agent adapter. Upstream
 releases can be selected instead (see below) but lack those two features.
 
 The engine is a GitHub release, chosen by a repository (`owner/name`) and a
-version tag (`vX.Y.Z`), defaulting to `kinged007/sortie` at `v1.28.1`, the
-release the generated workflows were written against. `jig --version` prints the tool version
-and the engine release it resolves to, and the dashboard Settings page
-shows that release next to the version the engine binary reports.
+version tag (`vX.Y.Z`). The default version is `latest`: the binary asks
+the repository which release is latest, so an upgrade reaches an existing
+install without a version bump in the tool. Pin `engine.version` in
+`machine.yaml` or `JIG_ENGINE_VERSION` to hold one. `jig --version` prints
+the tool version and the engine release it resolves to, and the dashboard
+Settings page shows that release next to the version the engine binary
+reports.
 
 The workflows need one feature an engine may not ship: the **github-pr
 tracker**, which treats pull requests as work items so a review loop can
@@ -88,8 +98,8 @@ named after the version, the OS and the architecture, and a
 `checksums.txt`; the download is verified against it. An invalid value is
 an error.
 
-The setup command, the loops, `validate`, the dashboard and the supervisor
-all resolve the engine the same way: `JIG_ENGINE_BIN`, then the engine installed
+The setup command, `update`, the loops, `validate`, the dashboard and the
+supervisor all resolve the engine the same way: `JIG_ENGINE_BIN`, then the engine installed
 for the configured repository and version in `$XDG_DATA_HOME/jigz` (or
 `~/.local/share/jigz`) or in `<prefix>/share/jigz` beside the
 `jig` binary, then a verified download into the first of those. The
@@ -98,15 +108,17 @@ version from two repositories is stored separately. If the download fails,
 an engine binary beside the `jig` binary or on `PATH` is used with a
 warning, and its version is not checked.
 
-The version is fixed rather than resolved to "latest" on purpose: the
-workflows are written against specific engine behaviour, and an engine that
-changes under them breaks loops in ways that are hard to trace.
+Following the latest release is safe because the generated workflows are
+rendered for the engine a run resolves to, not for a version baked into
+the tool. A new release without contract tests prints a warning and uses
+the newest tested profile. Pin a version when a repo needs the engine held
+still.
 
 | Variable | Effect |
 |---|---|
 | `JIG_ENGINE_BIN` | use this engine binary |
 | `JIG_ENGINE_REPO` | fetch the engine from this repository's releases (`owner/name`) |
-| `JIG_ENGINE_VERSION` | fetch this version (`vX.Y.Z`) instead of the configured one |
+| `JIG_ENGINE_VERSION` | fetch this version (`vX.Y.Z`), or `latest`, instead of the configured one |
 | `JIG_ENGINE_URL` | fetch one archive from this URL (with `JIG_ENGINE_SHA256` to verify it) |
 
 ### GitHub token

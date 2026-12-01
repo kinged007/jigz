@@ -107,7 +107,7 @@ type Engine struct {
 
 var (
 	engineRepoRe    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$`)
-	engineVersionRe = regexp.MustCompile(`^v\d+\.\d+\.\d+$`)
+	engineVersionRe = regexp.MustCompile(`^v\d+\.\d+\.\d+(-[A-Za-z0-9.-]+)?$`)
 )
 
 // ValidateEngineRepo checks an engine repository of the form owner/name.
@@ -118,10 +118,18 @@ func ValidateEngineRepo(repo string) error {
 	return nil
 }
 
-// ValidateEngineVersion checks an engine release tag of the form vX.Y.Z.
+// EngineLatest as an engine version follows the repository's latest
+// release instead of holding one.
+const EngineLatest = "latest"
+
+// ValidateEngineVersion checks an engine release tag of the form vX.Y.Z,
+// or latest to track the repository.
 func ValidateEngineVersion(version string) error {
+	if version == EngineLatest {
+		return nil
+	}
 	if !engineVersionRe.MatchString(version) {
-		return fmt.Errorf("engine version %q is not of the form vX.Y.Z", version)
+		return fmt.Errorf("engine version %q is not of the form vX.Y.Z, vX.Y.Z-prerelease or latest", version)
 	}
 	return nil
 }

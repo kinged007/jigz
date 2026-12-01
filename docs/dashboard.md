@@ -48,8 +48,8 @@ because the database records a run only when it ends. Its tokens and model
 appear after its first completed turn, when the database has them. The
 dashboard shows no cost for a running session.
 
-The database reader accepts the engine schema versions 18 to 43 (the
-engine releases 1.28.1 and 1.29.0 write 38 and 43) when the tables and
+The database reader accepts the engine schema versions 18 to 50 (the
+engine releases 1.28.1, 1.29.0 and 1.31.0-pi.github-pr.1 write 38, 43 and 50) when the tables and
 columns it reads exist. A database written by a newer engine than the
 newest known one is reported as a schema notice and not read.
 
@@ -74,6 +74,20 @@ with whatever process is supervising it.
 
 A repository that stopped keeps its row with its last known state.
 The dashboard answers only `GET` requests; any other method is refused.
+
+### Held issues
+
+A project page has a Held block listing the parked issues and budget
+holds the engine keeps out of dispatch, grouped by loop. Each row shows
+the loop, the issue identifier, the reason, when the hold started, and a
+link to the issue on GitHub. A missing hold date shows as an em-dash, on
+engine databases that predate that column.
+
+A held alert's Open link on the Operations page points at its list in the
+Held block (`/projects/<owner>/<repo>#held-<loop>-parked` or
+`#held-<loop>-budget`), and the alert text ends with "(see Held below)".
+A failure streak alert still points at the Runs page filtered to the
+streaked issue.
 
 ### The run page
 

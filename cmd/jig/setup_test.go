@@ -69,31 +69,40 @@ func ghCalls(t *testing.T, log string) string {
 	return string(raw)
 }
 
-func TestSetupCreatesOnlyTheLabelsOfTheConfig(t *testing.T) {
+// setup creates the built-in labels whether or not the config lists any,
+// and a config entry overrides a built-in one or adds its own.
+func TestSetupCreatesBuiltInLabelsPlusTheConfigOnes(t *testing.T) {
 	repo, log := setupRig(t)
 	cfg := filepath.Join(repo, ".jigz", "config.yaml")
 	if err := os.WriteFile(cfg, []byte("repo: o/r\ntoken: t\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	var stderr string
-	captureStdout(t, func() {
-		stderr = captureStderr(t, func() { runSetup(repo, "o/r", false, false) })
-	})
-	if got := ghCalls(t, log); got != "" {
-		t.Errorf("setup without a labels key called gh:\n%s", got)
-	}
-	if strings.Contains(stderr, "label") {
-		t.Errorf("setup without a labels key warned about labels: %q", stderr)
+	captureStdout(t, func() { runSetup(repo, "o/r", false, false) })
+	got := ghCalls(t, log)
+	if !strings.Contains(got, "label create agent:build") || strings.Count(got, "label create") != len(scaffoldLabels) {
+		t.Errorf("gh calls:\n%s", got)
 	}
 
-	body := "repo: o/r\ntoken: t\nlabels:\n- {name: \"custom\", color: \"ffffff\", description: \"x\"}\n"
+	body := "repo: o/r\ntoken: t\nlabels:\n" +
+		"- {name: \"agent:build\", color: \"123456\", description: \"mine\"}\n" +
+		"- {name: \"custom\", color: \"ffffff\", description: \"x\"}\n"
 	if err := os.WriteFile(cfg, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	os.Remove(log)
 	captureStdout(t, func() { runSetup(repo, "o/r", false, false) })
-	got := ghCalls(t, log)
-	if !strings.Contains(got, "label create custom") || strings.Count(got, "label create") != 1 {
-		t.Errorf("gh calls:\n%s", got)
+	got = ghCalls(t, log)
+	if !strings.Contains(got, "label create custom") {
+		t.Errorf("config label not created:\n%s", got)
+	}
+	if !strings.Contains(got, "--color 123456 --description mine") {
+		t.Errorf("config override ignored:\n%s", got)
+	}
+	if strings.Count(got, "label create agent:build ") != 1 {
+		t.Errorf("agent:build created twice:\n%s", got)
+	}
+	if n := strings.Count(got, "label create"); n != len(scaffoldLabels)+1 {
+		t.Errorf("%d labels created, want %d", n, len(scaffoldLabels)+1)
 	}
 }
 
@@ -106,7 +115,7 @@ func TestSetupSkipBuild(t *testing.T) {
 		}
 		dir := filepath.Join(repo, ".jigz")
 		raw, err := os.ReadFile(filepath.Join(dir, "config.yaml"))
-		if err != nil || !strings.Contains(string(raw), "labels:") {
+		if err != nil || !strings.Contains(string(raw), "work:") {
 			t.Errorf("json=%v: config not created: %v", asJSON, err)
 		}
 		if docs, _ := filepath.Glob(filepath.Join(dir, "workflows", "WORKFLOW.*.md")); len(docs) != 0 {

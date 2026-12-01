@@ -73,6 +73,23 @@
   </tbody></table></div>
   {{else}}<p class="muted" style="margin:0">No loops are registered. They appear once the project is running.</p>{{end}}
 </div>
+{{$held := false}}{{range .Rows}}{{if or .L.Parked .L.BudgetHeld}}{{$held = true}}{{end}}{{end}}
+{{if $held}}<div class="card"><h3>Held</h3>
+<p class="muted" style="margin:0 0 .5rem">Parked issues and budget holds the engine keeps out of dispatch. Each held alert links to its list below.</p>
+{{range .Rows}}{{if or .L.Parked .L.BudgetHeld}}
+<h4 style="margin:.75rem 0 .25rem">{{.L.Loop}}</h4>
+{{if .L.Parked}}<div id="held-{{.L.Loop}}-parked">
+<p class="muted" style="margin:.25rem 0">Parked issues</p>
+<div class="tw"><table><thead><tr><th>Issue</th><th>Reason</th><th>Held since</th><th>GitHub</th></tr></thead><tbody>
+{{range .L.Parked}}<tr><td>{{.Label}}</td><td>{{if .Reason}}{{.Reason}}{{else}}<span class="muted">&mdash;</span>{{end}}</td><td>{{if .HeldAt}}{{.HeldAt}}{{else}}<span class="muted">&mdash;</span>{{end}}</td><td><a href="https://github.com/{{$.Slug}}/issues/{{.ID}}" target="_blank" rel="noopener">#{{.ID}}</a></td></tr>{{end}}
+</tbody></table></div></div>{{end}}
+{{if .L.BudgetHeld}}<div id="held-{{.L.Loop}}-budget">
+<p class="muted" style="margin:.25rem 0">Budget holds</p>
+<div class="tw"><table><thead><tr><th>Issue</th><th>Reason</th><th>Held since</th><th>GitHub</th></tr></thead><tbody>
+{{range .L.BudgetHeld}}<tr><td>{{.Label}}</td><td>{{if .Reason}}{{.Reason}}{{else}}<span class="muted">&mdash;</span>{{end}}</td><td>{{if .HeldAt}}{{.HeldAt}}{{else}}<span class="muted">&mdash;</span>{{end}}</td><td><a href="https://github.com/{{$.Slug}}/issues/{{.ID}}" target="_blank" rel="noopener">#{{.ID}}</a></td></tr>{{end}}
+</tbody></table></div></div>{{end}}
+{{end}}{{end}}
+</div>{{end}}
 <h2>Workflows</h2>
 {{if .Files}}<div class="tw"><table><thead><tr><th>File</th><th>Validation</th><th>Detail</th></tr></thead><tbody>
 {{range .Files}}<tr><td><code>WORKFLOW.{{.Name}}.md</code></td>

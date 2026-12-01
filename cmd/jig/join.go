@@ -226,6 +226,9 @@ func joinRun(ctx context.Context, d joinDeps, args []string) (err error) {
 	if err != nil {
 		return err
 	}
+	if spec, err = engine.ResolveTag(spec); err != nil {
+		return fmt.Errorf("resolving the engine release: %w", err)
+	}
 	req := hubproto.EnrollRequest{
 		Token: enrollToken,
 		Name:  name,
