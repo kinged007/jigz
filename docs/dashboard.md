@@ -1,8 +1,10 @@
 # Dashboard
 
 Every run serves a dashboard (default `http://127.0.0.1:7677`, bound to
-loopback). The dashboard is read-only with one exception: the run page
-carries a Restart issue button (see [The run page](#the-run-page)). It
+loopback). The dashboard is read-only with two exceptions: the run page
+carries a Restart issue button (see [The run page](#the-run-page)), and
+each alert on the Operations page carries a Dismiss control (see
+[Dismissing alerts](#dismissing-alerts)). It
 shows state and history, and nothing else on it starts, stops, restarts,
 edits or changes anything. Loops are controlled with the `jig`
 commands (`jig stop`, `jig restart`, `jig reload`, `jig wake`,
@@ -73,7 +75,36 @@ only its own repository; with it, every registered repository appears
 with whatever process is supervising it.
 
 A repository that stopped keeps its row with its last known state.
-The dashboard answers only `GET` requests; any other method is refused.
+The dashboard answers only `GET` requests, except the run page's restart
+action and the alert dismiss and restore actions, which post.
+
+### Dismissing alerts
+
+Each alert on the Operations page carries a Dismiss control. Dismissing
+hides the occurrence shown: the alert stays hidden on every later render
+of that occurrence, including after a dashboard restart.
+
+A dismissal applies to the occurrence, never to the alert kind. The
+identity is the kind plus the subject plus the occurrence time: for a
+parked issue or a budget hold it is the engine's own hold time, for a
+failure streak it is the start of the streak, and for anything else it is
+the first sighting of the current continuous run. A later occurrence of
+the same problem is a new alert and is shown again. For example, an item
+parked on 24 Nov is dismissed on 25 Nov; the alert stays hidden until the
+item goes round the loop and is parked again on 26 Nov, which shows a new
+alert for the new occurrence.
+
+Dismissed occurrences are listed, with their dismissal times, under a
+collapsed Dismissed area on the Operations page, each with an Undo
+control that restores it. Dismissals are stored in the dashboard's own
+history database, so they belong to this dashboard: two dashboards on one
+machine keep separate dismissal sets. A dismissal never changes what any
+loop does.
+
+The dashboard has no login and trusts the loopback binding to keep its
+actions local. Served on a non-loopback address (`--host`), the dismiss
+and restore actions are reachable by anyone who can reach the page, the
+same as reading it.
 
 ### Held issues
 
