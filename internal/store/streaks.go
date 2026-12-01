@@ -16,6 +16,11 @@ type Streak struct {
 // failures. A later success or cancellation ends a streak. The start of a
 // streak that reaches the window edge is walked back past the window, so
 // the identity stays stable for the life of the streak.
+// streakWalkbackBatch bounds each walk-back query so an open-ended streak
+// costs one indexed page of its own runs per refresh, paging further only
+// while the streak continues past the window.
+const streakWalkbackBatch = 500
+
 func (s *Store) FailureStreaks(atLeast int, since string) ([]Streak, error) {
 	rows, err := s.db.Query(`SELECT project, workflow, issue_id, display_identifier, status, started_at, error
 		FROM runs_cache WHERE started_at >= ?
@@ -66,29 +71,44 @@ func (s *Store) FailureStreaks(atLeast int, since string) ([]Streak, error) {
 		if !openEnded[i] {
 			continue
 		}
-		older, err := s.db.Query(`SELECT status, started_at FROM runs_cache
-			WHERE project = ? AND workflow = ? AND issue_id = ? AND started_at < ?
-			ORDER BY started_at DESC, run_id DESC`,
-			streak.Project, streak.Workflow, streak.IssueID, since)
-		if err != nil {
-			return nil, err
-		}
-		for older.Next() {
-			var status, started string
-			if err := older.Scan(&status, &started); err != nil {
-				older.Close()
+		cursor, cursorRun := since, 1<<62
+	walkback:
+		for {
+			older, err := s.db.Query(`SELECT status, started_at, run_id FROM runs_cache
+				WHERE project = ? AND workflow = ? AND issue_id = ?
+				AND (started_at < ? OR (started_at = ? AND run_id < ?))
+				ORDER BY started_at DESC, run_id DESC LIMIT ?`,
+				streak.Project, streak.Workflow, streak.IssueID,
+				cursor, cursor, cursorRun, streakWalkbackBatch)
+			if err != nil {
 				return nil, err
 			}
-			if status != "failed" {
-				break
+			n := 0
+			var done bool
+			for older.Next() {
+				var status, started string
+				var runID int
+				if err := older.Scan(&status, &started, &runID); err != nil {
+					older.Close()
+					return nil, err
+				}
+				n++
+				cursor, cursorRun = started, runID
+				if status != "failed" {
+					done = true
+					break
+				}
+				out[i].Count++
+				out[i].StreakStart = started
 			}
-			out[i].Count++
-			out[i].StreakStart = started
-		}
-		err = older.Err()
-		older.Close()
-		if err != nil {
-			return nil, err
+			err = older.Err()
+			older.Close()
+			if err != nil {
+				return nil, err
+			}
+			if done || n < streakWalkbackBatch {
+				break walkback
+			}
 		}
 	}
 	return out, nil

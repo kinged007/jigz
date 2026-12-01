@@ -222,6 +222,7 @@ var migrations = []string{
 	);
 	CREATE INDEX alerts_open ON alerts (resolved_at);
 	CREATE INDEX alerts_dismissed ON alerts (dismissed_at);`,
+	`CREATE INDEX runs_cache_issue_started ON runs_cache (project, workflow, issue_id, started_at, run_id);`,
 }
 
 // Open opens dir/history.db, creating the directory and the database, and
