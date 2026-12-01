@@ -215,11 +215,9 @@ func (a *app) fillUsage(d *usageData, f store.UsageFilter) error {
 func budgetHolds(loops []rollup.Loop) []alert {
 	var out []alert
 	for _, l := range loops {
-		for _, al := range loopDBAlerts(l) {
-			if al.Kind == "Budget hold" {
-				out = append(out, al)
-			}
-		}
+		// No "(see Held below)" hint: the Usage page has no Held block,
+		// the link target is the project page.
+		out = append(out, heldAlerts(l, l.BudgetHeld, nil, "")...)
 	}
 	return out
 }
