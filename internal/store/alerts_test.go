@@ -1,6 +1,7 @@
 package store
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
@@ -188,5 +189,22 @@ func TestObserveClosesSupersededOccurrence(t *testing.T) {
 	}
 	if len(open) != 1 || open[0].Occurrence != "2026-11-25T09:00:00Z" {
 		t.Fatalf("open = %+v, want only the superseding occurrence", open)
+	}
+}
+
+func TestDismissedAlertsAreBounded(t *testing.T) {
+	s := open(t)
+	for i := 0; i < dismissedAlertLimit+5; i++ {
+		key := fmt.Sprintf("disk|%d", i)
+		if err := s.DismissAlert(key, "2026-11-25T10:00:00Z", "dashboard", alertTime(11)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.DismissedAlerts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != dismissedAlertLimit {
+		t.Fatalf("dismissed = %d rows, want the newest %d", len(got), dismissedAlertLimit)
 	}
 }

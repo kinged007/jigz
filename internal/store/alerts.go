@@ -140,11 +140,15 @@ func (s *Store) OpenAlerts() ([]AlertRow, error) {
 	return out, rows.Err()
 }
 
-// DismissedAlerts lists every dismissed occurrence, newest first, for the
-// dismissed area of the Operations page.
+// dismissedAlertLimit bounds the dismissed area of the Operations page.
+// Dismissed rows are never pruned, so the query needs its own bound.
+const dismissedAlertLimit = 200
+
+// DismissedAlerts lists the most recently dismissed occurrences, newest
+// first, for the dismissed area of the Operations page.
 func (s *Store) DismissedAlerts() ([]AlertRow, error) {
-	rows, err := s.db.Query(`SELECT ` + alertColumns + ` FROM alerts
-		WHERE dismissed_at <> '' ORDER BY dismissed_at DESC`)
+	rows, err := s.db.Query(`SELECT `+alertColumns+` FROM alerts
+		WHERE dismissed_at <> '' ORDER BY dismissed_at DESC LIMIT ?`, dismissedAlertLimit)
 	if err != nil {
 		return nil, err
 	}
