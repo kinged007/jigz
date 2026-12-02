@@ -194,7 +194,7 @@ clears it (see [Usage](usage.md#restarting-a-stuck-issue)).
 
 | Class | Retryable | What happens | Fix |
 |---|---|---|---|
-| `agent-unauthenticated` | no | the item is parked with one notice | log the agent back in (run /login) |
+| `agent-unauthenticated` | no | the item is parked with one notice | log the agent back in (run /login), or fix the credential the error names |
 | `agent-cli-unusable` | no | the item is parked with one notice | upgrade the agent CLI to a supported version |
 | `missing-model` | no | the item is parked with one notice | configure a valid model |
 | `usage-limit` | yes | the item hands over to the next pool account and resumes at the reset time | none needed |
@@ -204,8 +204,11 @@ clears it (see [Usage](usage.md#restarting-a-stuck-issue)).
 
 A failure matching more than one class takes the first match in
 `Classify` order: usage-limit first, then missing-model, CLI/version,
-authentication, crash, transient. A usage-limit message wrapped in an
-authentication error stays a usage limit. While one item is parked, the loop keeps
+authentication, crash, transient, credential-unverified. A usage-limit message wrapped in an
+authentication error stays a usage limit. The engine's `credential_unverified`
+session-start error is classed `agent-unauthenticated` whatever cause follows it
+(for example a missing virtual key), unless the text names a crash or a
+temporary network failure, which keep their retry behaviour. While one item is parked, the loop keeps
 processing other items.
 
 ## Validation
