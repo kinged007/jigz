@@ -1,6 +1,9 @@
 package machine
 
-import "testing"
+import (
+	"strconv"
+	"testing"
+)
 
 func TestClassify(t *testing.T) {
 	for _, c := range []struct {
@@ -56,5 +59,31 @@ func TestFixNamesAnActionForNonRetryableOnly(t *testing.T) {
 		if Fix(c) != "" {
 			t.Errorf("Fix(%q) = %q, want empty for a retryable class", c, Fix(c))
 		}
+	}
+}
+
+// Classify and IsUnusable share the refused-credential wording: a pure
+// refusal is auth and blocks, while a limit or a crash/transient cause
+// keeps its own behaviour in both checks.
+func TestCredentialWordingAgreesAcrossChecks(t *testing.T) {
+	for _, c := range []struct {
+		name, text string
+		class      FailureClass
+		unusable   bool
+	}{
+		{"refused virtual key", "agent session start: agent: credential_unverified: the agent runtime did not complete a credential verification request: virtual key is required. Provide a virtual key via the x-bf-vk header.", FailureAuth, true},
+		{"limit wrapped", "credential_unverified: You've hit your 5-hour limit · resets 1:10am (UTC)", FailureLimit, false},
+		{"crash named", "agent session start: agent: credential_unverified: the agent runtime did not complete a credential verification request: panic: runtime error: index out of range", FailureCrash, false},
+		{"transient named", "agent session start: agent: credential_unverified: the agent runtime did not complete a credential verification request: connection refused", FailureTransient, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := Classify(c.text); got != c.class {
+				t.Errorf("Classify = %q, want %q", got, c.class)
+			}
+			line := `{"type":"result","is_error":true,"result":` + strconv.Quote(c.text) + `}`
+			if _, got := IsUnusable("claude-code", line, false); got != c.unusable {
+				t.Errorf("IsUnusable = %v, want %v", got, c.unusable)
+			}
+		})
 	}
 }

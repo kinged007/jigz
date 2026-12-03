@@ -504,3 +504,30 @@ func TestAgentExecMissingCommandMarksTheAgent(t *testing.T) {
 		t.Fatalf("second run code=%d err=%q", code, errs)
 	}
 }
+
+// A refused credential blocks the agent after the first failure, so a
+// second queued item is not dispatched to that agent.
+func TestAgentExecCredentialRefusalBlocksSecondDispatch(t *testing.T) {
+	home := agentExecEnv(t)
+	marker := filepath.Join(t.TempDir(), "ran")
+	script := writeAgentScript(t, "touch "+marker+"\n"+`echo '{"type":"result","is_error":true,"result":"agent session start: agent: credential_unverified: the agent runtime did not complete a credential verification request: virtual key is required"}'`+"\n")
+	writeAgentRepo(t, home, "agents:\n  a: { runtime: claude-code, model: m }\n")
+	t.Setenv("PATH", linkAs(t, script, "claude")+string(os.PathListSeparator)+os.Getenv("PATH"))
+	code, _, _ := execAgentExec("a")
+	st, err := machine.LoadState(os.Getenv("JIG_STATE_PATH"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code != 1 || !st.Agents["a"].Unusable() {
+		t.Fatalf("first run code=%d entry %+v", code, st.Agents["a"])
+	}
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errs := execAgentExec("a"); code != exitNoAgent || !strings.Contains(errs, "is unusable") {
+		t.Fatalf("second run code=%d err=%q", code, errs)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("second item was dispatched to the blocked agent")
+	}
+}
