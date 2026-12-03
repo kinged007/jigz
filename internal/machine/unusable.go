@@ -29,17 +29,28 @@ var plainAuthRe = regexp.MustCompile(`(?i)^\W*(?:invalid api key|not logged in)\
 
 // IsUnusable reports whether an agent CLI line shows a non-transient
 // failure, returning the message. A usage-limit text is never unusable:
-// the limit check has precedence and carries a reset time.
+// the limit check has precedence and carries a reset time. A crash or
+// transient cause named alongside the refused-credential wording keeps
+// its retry behaviour, as in Classify.
 func IsUnusable(runtime, line string, stderr bool) (string, bool) {
 	text := cliErrorText(runtime, line, stderr)
 	if text == "" && plainAuthRe.MatchString(line) {
 		text = line
 	}
 	text = strings.TrimSpace(text)
-	if text == "" || BuiltinLimit.MatchString(text) || !BuiltinUnusable.MatchString(text) {
+	if text == "" || BuiltinLimit.MatchString(text) {
 		return "", false
 	}
-	return text, true
+	if BuiltinUnusable.MatchString(text) {
+		return text, true
+	}
+	if BuiltinCrash.MatchString(text) || BuiltinTransient.MatchString(text) {
+		return "", false
+	}
+	if CredentialUnverified.MatchString(text) {
+		return text, true
+	}
+	return "", false
 }
 
 // MarkUnusable records that an agent cannot run until the block is
