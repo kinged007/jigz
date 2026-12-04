@@ -26,17 +26,17 @@ var plainLimitRe = regexp.MustCompile(`(?i)^\W*(?:you(?:['’]ve| have) hit your
 var BuiltinModelError = regexp.MustCompile(`(?i)model not found|unknown model|invalid model|model ['"]?\S+['"]? does not exist|no such model`)
 
 // IsModelError reports whether an agent CLI line says the model is
-// unavailable, returning the message. A crash or transient cause
-// named alongside the model wording keeps its retry behaviour, as in
-// IsUnusable. The text is extracted the same way usage-limit text is;
-// the per-CLI wording catalog grows as recorded engine logs show new
-// variants.
+// unavailable, returning the message. A crash or named network cause
+// keeps its retry behaviour, as in IsUnusable; a bare server status
+// without one still parks as a model error. The text is extracted the
+// same way usage-limit text is; the per-CLI wording catalog grows as
+// recorded engine logs show new variants.
 func IsModelError(runtime, line string, stderr bool) (string, bool) {
 	text := cliErrorText(runtime, line, stderr)
 	if text == "" || !BuiltinModelError.MatchString(text) {
 		return "", false
 	}
-	if BuiltinCrash.MatchString(text) || BuiltinTransient.MatchString(text) {
+	if BuiltinCrash.MatchString(text) || transientNetworkRe.MatchString(text) {
 		return "", false
 	}
 	return strings.TrimSpace(text), true

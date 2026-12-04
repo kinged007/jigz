@@ -106,7 +106,10 @@ func TestModelWordingAgreesAcrossChecks(t *testing.T) {
 		{"model unknown", "model not found: claude-sonnet-9", FailureModel, false, true},
 		{"model available with transient", "No models available. Set an API key first. connection refused", FailureTransient, false, false},
 		{"model unknown with transient", "model not found: claude-sonnet-9: connection reset by peer", FailureTransient, false, false},
-		{"model configured with 503", "Error: no model configured: upstream returned 503 Service Unavailable", FailureTransient, false, false},
+		{"model configured with 503", "Error: no model configured: upstream returned 503 Service Unavailable", FailureModel, true, false},
+		{"model unknown with bare 503", "model not found: claude-sonnet-9: upstream returned 503", FailureModel, false, true},
+		{"model unknown with bare 502", "unknown model foo: request failed with status 502", FailureModel, false, true},
+		{"model configured with bare 504", "Error: no model configured (504)", FailureModel, true, false},
 		{"model available with crash", "No models available. Set an API key first. panic: runtime error: index out of range", FailureCrash, false, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
