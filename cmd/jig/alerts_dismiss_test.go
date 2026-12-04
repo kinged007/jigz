@@ -66,11 +66,21 @@ EOF
 	t.Setenv("JIG_ENGINE_BIN", bin)
 }
 
+// pinAlertClock fixes the top-list recency clock near the fixture times,
+// so dismissal tests with fixed occurrences stay inside the 48h window.
+func pinAlertClock(t *testing.T) {
+	t.Helper()
+	old := opsAlertsNow
+	opsAlertsNow = func() time.Time { return mustTime(t, "2026-11-25T12:00:00Z") }
+	t.Cleanup(func() { opsAlertsNow = old })
+}
+
 // dismissRig is an app whose fleet holds the given loops under project
 // o/a, with history in a fresh directory. The loops carry their held
 // issues inline, so no loop database is read.
 func dismissRig(t *testing.T, loops []rollup.Loop) *app {
 	t.Helper()
+	pinAlertClock(t)
 	pinDismissEngine(t)
 	regDir := t.TempDir()
 	t.Setenv("JIG_REGISTRY_DIR", regDir)
@@ -138,6 +148,7 @@ func TestHeldAlertIdentityIsKeyPlusOccurrence(t *testing.T) {
 // Dismissing hides the occurrence on the next render, and the dismissal
 // survives a dashboard restart: reopening the same history still hides it.
 func TestDismissHidesOccurrenceAcrossRestart(t *testing.T) {
+	pinAlertClock(t)
 	pinDismissEngine(t)
 	dir := t.TempDir()
 	regDir := t.TempDir()
