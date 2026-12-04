@@ -244,27 +244,43 @@ type Work struct {
 	MaxTurns            int
 	MaxSessions         int
 	PollingIntervalMS   int
-	Budget              *Budget
-	Partials            []string
-	Agent               []string
-	Rules               []Rule
+	// TurnTimeoutMS, ReadTimeoutMS, StallTimeoutMS, StopGraceMS and
+	// MaxRetryBackoffMS are the entry's agent timing in milliseconds.
+	// Zero means the key is absent and the render default applies; an
+	// explicit non-positive value fails at load.
+	TurnTimeoutMS     int
+	ReadTimeoutMS     int
+	StallTimeoutMS    int
+	StopGraceMS       int
+	MaxRetryBackoffMS int
+	Budget            *Budget
+	Partials          []string
+	Agent             []string
+	Rules             []Rule
 }
 
 // workFile is the YAML shape of a work entry.
 type workFile struct {
-	Managed             *bool       `yaml:"managed"`
-	QueryFilter         string      `yaml:"query_filter"`
-	Assignees           []string    `yaml:"assignees"`
-	Tracker             *Tracker    `yaml:"tracker"`
-	Hooks               *Hooks      `yaml:"hooks"`
-	MaxConcurrentAgents int         `yaml:"max_concurrent_agents"`
-	MaxTurns            int         `yaml:"max_turns"`
-	MaxSessions         int         `yaml:"max_sessions"`
-	PollingIntervalMS   int         `yaml:"polling_interval_ms"`
-	Budget              *budgetFile `yaml:"budget"`
-	Partials            []string    `yaml:"partials"`
-	Agent               NameList    `yaml:"agent"`
-	Rules               []Rule      `yaml:"rules"`
+	Managed             *bool    `yaml:"managed"`
+	QueryFilter         string   `yaml:"query_filter"`
+	Assignees           []string `yaml:"assignees"`
+	Tracker             *Tracker `yaml:"tracker"`
+	Hooks               *Hooks   `yaml:"hooks"`
+	MaxConcurrentAgents int      `yaml:"max_concurrent_agents"`
+	MaxTurns            int      `yaml:"max_turns"`
+	MaxSessions         int      `yaml:"max_sessions"`
+	PollingIntervalMS   int      `yaml:"polling_interval_ms"`
+	// Timing keys are pointers so an explicit zero fails validation
+	// while an absent key stays nil and renders the default.
+	TurnTimeoutMS     *int        `yaml:"turn_timeout_ms"`
+	ReadTimeoutMS     *int        `yaml:"read_timeout_ms"`
+	StallTimeoutMS    *int        `yaml:"stall_timeout_ms"`
+	StopGraceMS       *int        `yaml:"stop_grace_ms"`
+	MaxRetryBackoffMS *int        `yaml:"max_retry_backoff_ms"`
+	Budget            *budgetFile `yaml:"budget"`
+	Partials          []string    `yaml:"partials"`
+	Agent             NameList    `yaml:"agent"`
+	Rules             []Rule      `yaml:"rules"`
 }
 
 func (f workFile) resolve(slug string) (Work, error) {
@@ -276,6 +292,21 @@ func (f workFile) resolve(slug string) (Work, error) {
 	}
 	if f.Managed != nil {
 		w.Managed = *f.Managed
+	}
+	for _, tc := range []struct {
+		dst  *int
+		src  *int
+		name string
+	}{
+		{&w.TurnTimeoutMS, f.TurnTimeoutMS, "turn_timeout_ms"},
+		{&w.ReadTimeoutMS, f.ReadTimeoutMS, "read_timeout_ms"},
+		{&w.StallTimeoutMS, f.StallTimeoutMS, "stall_timeout_ms"},
+		{&w.StopGraceMS, f.StopGraceMS, "stop_grace_ms"},
+		{&w.MaxRetryBackoffMS, f.MaxRetryBackoffMS, "max_retry_backoff_ms"},
+	} {
+		if err := resolveTiming(tc.dst, tc.src, "work."+slug+"."+tc.name); err != nil {
+			return Work{}, err
+		}
 	}
 	if f.Budget != nil {
 		b, err := f.Budget.resolve("work." + slug + ".budget.")
@@ -289,6 +320,62 @@ func (f workFile) resolve(slug string) (Work, error) {
 	}
 	w.Assignees = f.Assignees
 	return w, nil
+}
+
+// timingKeys are the five optional agent timing keys of a work entry,
+// in milliseconds.
+var timingKeys = []string{"turn_timeout_ms", "read_timeout_ms", "stall_timeout_ms", "stop_grace_ms", "max_retry_backoff_ms"}
+
+// resolveTiming copies an optional timing value. A nil source means the
+// key is absent and the render default applies; an explicit
+// non-positive value fails at load with an error naming the key.
+func resolveTiming(dst *int, src *int, key string) error {
+	if src == nil {
+		return nil
+	}
+	if *src <= 0 {
+		return fmt.Errorf("%s must be a positive integer number of milliseconds, got %d", key, *src)
+	}
+	*dst = *src
+	return nil
+}
+
+// checkTimingInts rejects a non-integer timing value at load with an
+// error naming the key. It runs on the document node before decoding,
+// because decoding into int fails without naming the key.
+func checkTimingInts(doc *yaml.Node) error {
+	if doc == nil || doc.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(doc.Content); i += 2 {
+		if doc.Content[i].Value != "work" {
+			continue
+		}
+		work := doc.Content[i+1]
+		if work.Kind != yaml.MappingNode {
+			return nil
+		}
+		for j := 0; j+1 < len(work.Content); j += 2 {
+			slug := work.Content[j].Value
+			entry := work.Content[j+1]
+			if entry.Kind != yaml.MappingNode {
+				continue
+			}
+			for k := 0; k+1 < len(entry.Content); k += 2 {
+				name := entry.Content[k].Value
+				if !slices.Contains(timingKeys, name) {
+					continue
+				}
+				var v int
+				if val := entry.Content[k+1]; val.Tag != "!!int" {
+					return fmt.Errorf("parse .jigz/config.yaml: work.%s.%s must be an integer number of milliseconds", slug, name)
+				} else if err := val.Decode(&v); err != nil {
+					return fmt.Errorf("parse .jigz/config.yaml: work.%s.%s must be an integer number of milliseconds", slug, name)
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // ResolvedRule is one rule of a resolved work entry with its agent
@@ -321,6 +408,11 @@ type Resolved struct {
 	MaxTurns            int
 	MaxSessions         int
 	PollingIntervalMS   int
+	TurnTimeoutMS       int
+	ReadTimeoutMS       int
+	StallTimeoutMS      int
+	StopGraceMS         int
+	MaxRetryBackoffMS   int
 	Budget              *Budget
 	Partials            []string
 	Agents              []string
@@ -339,7 +431,10 @@ func (c *Config) Resolve() map[string]Resolved {
 			Tracker: c.TrackerDefaults, Hooks: c.Hooks,
 			MaxConcurrentAgents: w.MaxConcurrentAgents, MaxTurns: w.MaxTurns,
 			MaxSessions: w.MaxSessions, PollingIntervalMS: w.PollingIntervalMS,
-			Budget: w.Budget, Partials: w.Partials,
+			TurnTimeoutMS: w.TurnTimeoutMS, ReadTimeoutMS: w.ReadTimeoutMS,
+			StallTimeoutMS: w.StallTimeoutMS, StopGraceMS: w.StopGraceMS,
+			MaxRetryBackoffMS: w.MaxRetryBackoffMS,
+			Budget:            w.Budget, Partials: w.Partials,
 			Engine: c.Engine, OperatingHours: c.OperatingHours,
 		}
 		r.OperatingHours.End = endMode(r.OperatingHours.End)

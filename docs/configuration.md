@@ -218,8 +218,10 @@ the `filters:` entry of its slug; the assignee scope is appended at
 launch (see [Assignee scope](#assignee-scope)). A work entry with
 neither `query_filter` nor a `filters:` entry is a
 config error (`work.<slug> needs query_filter`), and so is a managed entry
-without `rules`. `max_concurrent_agents`, `max_turns`, `max_sessions` and
-`polling_interval_ms` sit next to `budget`. A rule's `agent` may be a
+without `rules`. `max_concurrent_agents`, `max_turns`, `max_sessions`,
+`polling_interval_ms` and the five agent timing keys (`turn_timeout_ms`,
+`read_timeout_ms`, `stall_timeout_ms`, `stop_grace_ms`,
+`max_retry_backoff_ms`) sit next to `budget`. A rule's `agent` may be a
 name, a list of names, or `{use: ..., model: ..., schedule: ...}` to
 override the fleet agent for that rule; `stage` and `next` are the
 engine's stage chaining. Work names are letters, digits and `-`; rule
@@ -242,6 +244,11 @@ launch and validates and resolves the remaining sections.
 | `max_turns` | int | `10` in the generated document | `0`/absent renders `10` |
 | `max_sessions` | int | none | Rendered as `agent.max_sessions` only when above `0`; `0`/absent renders nothing (the engine default, unlimited). See [Session cap](#session-cap) |
 | `polling_interval_ms` | int | `60000` in the generated document | `0`/absent renders `60000` |
+| `turn_timeout_ms` | int (ms) | `3600000` in the generated document | Agent turn timeout; `0`/absent renders `3600000`; explicit `0` or negative fails load |
+| `read_timeout_ms` | int (ms) | `120000` in the generated document | Agent read timeout; `0`/absent renders `120000`; explicit `0` or negative fails load |
+| `stall_timeout_ms` | int (ms) | `300000` in the generated document | Silence before a turn is cancelled as stalled; `0`/absent renders `300000`; explicit `0` or negative fails load |
+| `stop_grace_ms` | int (ms) | `5000` in the generated document | Grace period for a stop request; `0`/absent renders `5000`; explicit `0` or negative fails load |
+| `max_retry_backoff_ms` | int (ms) | `120000` in the generated document | Retry backoff cap; `0`/absent renders `120000`; explicit `0` or negative fails load |
 | `budget` | mapping | none | See [Spend controls](#spend-controls); the slug needs its `WORKFLOW.<slug>.md` |
 | `partials` | list of strings | none | Rendered as `dispatch.partials` in every loop document of the entry. See [Partials](#partials) |
 | `agent` | name, list, or mapping | none | An agent, a pool, or an ordered list; per-rule overrides below |

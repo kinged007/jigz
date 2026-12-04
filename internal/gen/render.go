@@ -29,6 +29,11 @@ type data struct {
 	MaxSessions         int
 	Partials            []string
 	MaxConcurrentAgents int
+	TurnTimeoutMS       int
+	ReadTimeoutMS       int
+	StallTimeoutMS      int
+	StopGraceMS         int
+	MaxRetryBackoffMS   int
 	RuntimeBlockName    string
 	Model               string
 	Rules               []ruleView
@@ -101,6 +106,11 @@ func Render(p Profile, l Loop, agents map[string]config.Agent, jigPath, defaultP
 		MaxSessions:         l.Entry.MaxSessions,
 		Partials:            l.Entry.Partials,
 		MaxConcurrentAgents: maxConcurrent(l),
+		TurnTimeoutMS:       turnTimeout(l),
+		ReadTimeoutMS:       readTimeout(l),
+		StallTimeoutMS:      stallTimeout(l),
+		StopGraceMS:         stopGrace(l),
+		MaxRetryBackoffMS:   maxRetryBackoff(l),
 		RuntimeBlockName:    kind,
 		Model:               modelOf(l),
 		Rules:               rulesOf(l),
@@ -212,6 +222,51 @@ func maxConcurrent(l Loop) int {
 		return l.Entry.MaxConcurrentAgents
 	}
 	return 1
+}
+
+// The agent timing defaults are today's generated values; an entry
+// without the keys renders byte-identically to before.
+const (
+	defaultTurnTimeoutMS     = 3600000
+	defaultReadTimeoutMS     = 120000
+	defaultStallTimeoutMS    = 300000
+	defaultStopGraceMS       = 5000
+	defaultMaxRetryBackoffMS = 120000
+)
+
+func turnTimeout(l Loop) int {
+	if l.Entry.TurnTimeoutMS != 0 {
+		return l.Entry.TurnTimeoutMS
+	}
+	return defaultTurnTimeoutMS
+}
+
+func readTimeout(l Loop) int {
+	if l.Entry.ReadTimeoutMS != 0 {
+		return l.Entry.ReadTimeoutMS
+	}
+	return defaultReadTimeoutMS
+}
+
+func stallTimeout(l Loop) int {
+	if l.Entry.StallTimeoutMS != 0 {
+		return l.Entry.StallTimeoutMS
+	}
+	return defaultStallTimeoutMS
+}
+
+func stopGrace(l Loop) int {
+	if l.Entry.StopGraceMS != 0 {
+		return l.Entry.StopGraceMS
+	}
+	return defaultStopGraceMS
+}
+
+func maxRetryBackoff(l Loop) int {
+	if l.Entry.MaxRetryBackoffMS != 0 {
+		return l.Entry.MaxRetryBackoffMS
+	}
+	return defaultMaxRetryBackoffMS
 }
 
 // Validate checks a loop before rendering: the first candidate must

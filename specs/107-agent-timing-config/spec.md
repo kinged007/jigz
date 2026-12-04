@@ -30,7 +30,7 @@ An operator who mistypes a timing value (zero, negative, or non-numeric) gets a 
 
 ## Requirements
 
-- **FR-001**: The system MUST accept the five agent timing keys (`turn_timeout_ms`, `read_timeout_ms`, `stall_timeout_ms`, `stop_grace_ms`, `max_retry_backoff_ms`) on a work entry [NEEDS CLARIFICATION: placement — per work entry only, or also per fleet agent with a precedence rule? Suggested: per work entry only; see q-placement].
+- **FR-001**: The system MUST accept the five agent timing keys (`turn_timeout_ms`, `read_timeout_ms`, `stall_timeout_ms`, `stop_grace_ms`, `max_retry_backoff_ms`) on a work entry. Per-fleet-agent keys are a follow-up and out of scope.
 - **FR-002**: The system MUST default each unset timing key to its current generated value (turn 3600000, read 120000, stall 300000, stop grace 5000, retry backoff 120000), so configs without the keys behave exactly as today.
 - **FR-003**: The system MUST carry the configured (or defaulted) values into every generated loop document for that work entry on setup/generation, replacing the currently hardcoded values.
 - **FR-004**: The system MUST reject a non-positive or non-integer timing value at config load with an error naming the offending key.
@@ -50,14 +50,14 @@ An operator who mistypes a timing value (zero, negative, or non-numeric) gets a 
 ## Edge Cases
 
 - Only some of the five keys are set on an entry: the rest fall back to their defaults.
-- An entry sets timing keys but is marked unmanaged (not generated): the keys are accepted and ignored, or rejected — whichever the plan stage chooses, documented in one line.
+- An entry sets timing keys but is marked unmanaged (not generated): the keys are accepted and ignored (no document is generated for them).
 - Very large values: accepted by config load; values the engine itself rejects surface as engine validation errors on the generated document.
 - Existing configs without timing keys: byte-identical generation to today (no golden churn for unconfigured entries).
 - Per-rule overrides of timing values are not supported; the entry-level value applies to all of the entry's loops.
 
 ## Out of Scope
 
-- Per-fleet-agent timing keys (pending the placement decision; follow-up if wanted).
+- Per-fleet-agent timing keys are a follow-up if requested.
 - Changing stall detection, retry, or backoff semantics in the engine itself.
 - Migrating or preserving hand-edited values already sitting in generated files (regeneration from config wins).
 - Dashboard display of the configured timing values.
@@ -65,4 +65,4 @@ An operator who mistypes a timing value (zero, negative, or non-numeric) gets a 
 
 ## Clarifications
 
-- Q: Should the five timing keys live per work entry only, or also per fleet agent (with a precedence rule)? -> A: Pending human answer; suggested: per work entry only, matching the existing timing-adjacent keys (`max_turns`, `max_sessions`, `polling_interval_ms`, `max_concurrent_agents`) and keeping the change to one level with no precedence rule (awaiting person).
+- Q: Should the five timing keys live per work entry only, or also per fleet agent (with a precedence rule)? -> A: Per work entry only (owner answer); per-agent keys are a follow-up.
