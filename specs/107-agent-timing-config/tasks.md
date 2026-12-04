@@ -18,5 +18,5 @@ Placement: per work entry only (owner answer). Phase sizes: Setup+tests 3, Imple
 ## Polish
 
 - [x] T008 [AC-7] docs/configuration.md — add five rows to work.<slug> keys table (units, defaults) plus one line in the keys-next-to-budget paragraph
-- [ ] T009 [Polish] smoke test — run go build ./... && go test ./internal/config/... ./internal/gen/... then make verify
-- [ ] T010 [Polish] checklist — mark each CHK item, fix plan/tasks where one fails
+- [x] T009 [Polish] smoke test — run go build ./... && go test ./internal/config/... ./internal/gen/... then make verify
+- [x] T010 [Polish] checklist — mark each CHK item, fix plan/tasks where one fails
