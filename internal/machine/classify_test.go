@@ -75,6 +75,9 @@ func TestCredentialWordingAgreesAcrossChecks(t *testing.T) {
 		{"limit wrapped", "credential_unverified: You've hit your 5-hour limit · resets 1:10am (UTC)", FailureLimit, false},
 		{"crash named", "agent session start: agent: credential_unverified: the agent runtime did not complete a credential verification request: panic: runtime error: index out of range", FailureCrash, false},
 		{"transient named", "agent session start: agent: credential_unverified: the agent runtime did not complete a credential verification request: connection refused", FailureTransient, false},
+		{"refused transient named", "agent session start: agent: credential_unverified: the agent runtime refused its credential: connection reset by peer", FailureTransient, false},
+		{"refused crash named", "agent session start: agent: credential_unverified: the agent runtime refused its credential: panic: runtime error: index out of range", FailureCrash, false},
+		{"refused virtual key", "agent session start: agent: credential_unverified: the agent runtime refused its credential: virtual key is required. Provide a virtual key via the x-bf-vk header.", FailureAuth, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if got := Classify(c.text); got != c.class {
