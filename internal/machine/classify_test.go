@@ -90,3 +90,36 @@ func TestCredentialWordingAgreesAcrossChecks(t *testing.T) {
 		})
 	}
 }
+
+// Classify, IsUnusable and IsModelError agree on model wording: a pure
+// model-availability message parks, while a crash or transient cause
+// named alongside it keeps its retry behaviour in every check.
+func TestModelWordingAgreesAcrossChecks(t *testing.T) {
+	for _, c := range []struct {
+		name, text string
+		class      FailureClass
+		unusable   bool
+		modelError bool
+	}{
+		{"model none available", "No models available. Set an API key first.", FailureModel, true, false},
+		{"model none configured", "Error: no model configured", FailureModel, true, false},
+		{"model unknown", "model not found: claude-sonnet-9", FailureModel, false, true},
+		{"model available with transient", "No models available. Set an API key first. connection refused", FailureTransient, false, false},
+		{"model unknown with transient", "model not found: claude-sonnet-9: connection reset by peer", FailureTransient, false, false},
+		{"model configured with 503", "Error: no model configured: upstream returned 503 Service Unavailable", FailureTransient, false, false},
+		{"model available with crash", "No models available. Set an API key first. panic: runtime error: index out of range", FailureCrash, false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := Classify(c.text); got != c.class {
+				t.Errorf("Classify = %q, want %q", got, c.class)
+			}
+			line := `{"type":"result","is_error":true,"result":` + strconv.Quote(c.text) + `}`
+			if _, got := IsUnusable("claude-code", line, false); got != c.unusable {
+				t.Errorf("IsUnusable = %v, want %v", got, c.unusable)
+			}
+			if _, got := IsModelError("claude-code", line, false); got != c.modelError {
+				t.Errorf("IsModelError = %v, want %v", got, c.modelError)
+			}
+		})
+	}
+}
