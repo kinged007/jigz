@@ -68,8 +68,22 @@ var BuiltinCrash = regexp.MustCompile(`(?i)\bpanic:|\bfatal error\b|segmentation
 
 // BuiltinTransient matches a temporary network or server failure. A
 // usage-limit message mentioning a retry never reaches it: the limit
-// check runs first.
+// check runs first. It is the union of the network-cause and
+// server-code signals below, kept so every caller sees the same
+// wording; Classify, IsUnusable and IsModelError order the two
+// signals around the model wording so a model error carrying a bare
+// 502, 503 or 504 parks instead of retrying.
 var BuiltinTransient = regexp.MustCompile(`(?i)timed? ?out|deadline exceeded|temporar\w+ (?:unavailable|failure|error)|connection (?:reset|refused|aborted|timed out)|network (?:unreachable|error|timed? ?out)|econnreset|econnrefused|etimedout|eai_again|socket hang up|\b50[234]\b|bad gateway|service unavailable`)
+
+// transientNetworkRe matches a named network cause: a reset or refused
+// connection, a timeout, or a DNS failure. It retries even when model
+// wording names the same failure.
+var transientNetworkRe = regexp.MustCompile(`(?i)timed? ?out|deadline exceeded|temporar\w+ (?:unavailable|failure|error)|connection (?:reset|refused|aborted|timed out)|network (?:unreachable|error|timed? ?out)|econnreset|econnrefused|etimedout|eai_again|socket hang up`)
+
+// transientServerRe matches a bare server status without a named
+// network cause. A model error carrying one of these codes parks: the
+// model check runs first.
+var transientServerRe = regexp.MustCompile(`(?i)\b50[234]\b|bad gateway|service unavailable`)
 
 // BuiltinCredentialUnverified matches the engine's own wording for an
 // agent session whose credential check failed, in its raw form and in
@@ -81,9 +95,10 @@ var BuiltinCredentialUnverified = regexp.MustCompile(`(?i)credential_unverified|
 
 // Classify names why one attempt failed from its stored error text.
 // Precedence is fixed: usage limit first (as in IsUnusable), then
-// crash or transient (as in IsUnusable, so a crash or network cause
-// named alongside a parking wording still retries), then missing
-// model, CLI or version, authentication, and last the engine's
+// crash or a named network cause (as in IsUnusable, so a crash or
+// network cause named alongside a parking wording still retries),
+// then missing model, then a bare server status without a network
+// cause, then CLI or version, authentication, and last the engine's
 // credential-unverified wording. Anything matching nothing is unknown
 // and keeps today's retry behaviour without ever parking silently.
 func Classify(text string) FailureClass {
@@ -92,10 +107,12 @@ func Classify(text string) FailureClass {
 		return FailureLimit
 	case BuiltinCrash.MatchString(text):
 		return FailureCrash
-	case BuiltinTransient.MatchString(text):
+	case transientNetworkRe.MatchString(text):
 		return FailureTransient
 	case BuiltinModelError.MatchString(text) || missingModelRe.MatchString(text):
 		return FailureModel
+	case transientServerRe.MatchString(text):
+		return FailureTransient
 	case BuiltinCLIVersion.MatchString(text):
 		return FailureCLIVersion
 	case BuiltinUnusable.MatchString(text):
