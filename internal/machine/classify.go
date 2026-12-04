@@ -81,23 +81,23 @@ var BuiltinCredentialUnverified = regexp.MustCompile(`(?i)credential_unverified|
 
 // Classify names why one attempt failed from its stored error text.
 // Precedence is fixed: usage limit first (as in IsUnusable), then
-// missing model, CLI or version, crash, transient, authentication, and
-// last the engine's credential-unverified wording, so that a crash or
-// network cause named after it still keeps its retry behaviour.
-// Anything matching nothing is unknown and keeps today's retry
-// behaviour without ever parking silently.
+// crash or transient (as in IsUnusable, so a crash or network cause
+// named alongside a parking wording still retries), then missing
+// model, CLI or version, authentication, and last the engine's
+// credential-unverified wording. Anything matching nothing is unknown
+// and keeps today's retry behaviour without ever parking silently.
 func Classify(text string) FailureClass {
 	switch {
 	case BuiltinLimit.MatchString(text):
 		return FailureLimit
-	case BuiltinModelError.MatchString(text) || missingModelRe.MatchString(text):
-		return FailureModel
-	case BuiltinCLIVersion.MatchString(text):
-		return FailureCLIVersion
 	case BuiltinCrash.MatchString(text):
 		return FailureCrash
 	case BuiltinTransient.MatchString(text):
 		return FailureTransient
+	case BuiltinModelError.MatchString(text) || missingModelRe.MatchString(text):
+		return FailureModel
+	case BuiltinCLIVersion.MatchString(text):
+		return FailureCLIVersion
 	case BuiltinUnusable.MatchString(text):
 		return FailureAuth
 	case BuiltinCredentialUnverified.MatchString(text):
