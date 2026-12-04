@@ -244,11 +244,11 @@ launch and validates and resolves the remaining sections.
 | `max_turns` | int | `10` in the generated document | `0`/absent renders `10` |
 | `max_sessions` | int | none | Rendered as `agent.max_sessions` only when above `0`; `0`/absent renders nothing (the engine default, unlimited). See [Session cap](#session-cap) |
 | `polling_interval_ms` | int | `60000` in the generated document | `0`/absent renders `60000` |
-| `turn_timeout_ms` | int (ms) | `3600000` in the generated document | Agent turn timeout; `0`/absent renders `3600000`; explicit `0` or negative fails load |
-| `read_timeout_ms` | int (ms) | `120000` in the generated document | Agent read timeout; `0`/absent renders `120000`; explicit `0` or negative fails load |
-| `stall_timeout_ms` | int (ms) | `300000` in the generated document | Silence before a turn is cancelled as stalled; `0`/absent renders `300000`; explicit `0` or negative fails load |
-| `stop_grace_ms` | int (ms) | `5000` in the generated document | Grace period for a stop request; `0`/absent renders `5000`; explicit `0` or negative fails load |
-| `max_retry_backoff_ms` | int (ms) | `120000` in the generated document | Retry backoff cap; `0`/absent renders `120000`; explicit `0` or negative fails load |
+| `turn_timeout_ms` | int (ms) | `3600000` in the generated document | Agent turn timeout; absent renders `3600000`; explicit `0` or negative fails load |
+| `read_timeout_ms` | int (ms) | `120000` in the generated document | Agent read timeout; absent renders `120000`; explicit `0` or negative fails load |
+| `stall_timeout_ms` | int (ms) | `300000` in the generated document | Silence before a turn is cancelled as stalled; absent renders `300000`; explicit `0` or negative fails load |
+| `stop_grace_ms` | int (ms) | `5000` in the generated document | Grace period for a stop request; absent renders `5000`; explicit `0` or negative fails load |
+| `max_retry_backoff_ms` | int (ms) | `120000` in the generated document | Retry backoff cap; absent renders `120000`; explicit `0` or negative fails load |
 | `budget` | mapping | none | See [Spend controls](#spend-controls); the slug needs its `WORKFLOW.<slug>.md` |
 | `partials` | list of strings | none | Rendered as `dispatch.partials` in every loop document of the entry. See [Partials](#partials) |
 | `agent` | name, list, or mapping | none | An agent, a pool, or an ordered list; per-rule overrides below |
