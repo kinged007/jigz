@@ -371,6 +371,9 @@ func parseFile(raw []byte) (configFile, error) {
 		if err := checkKeys(doc, reflect.TypeOf(configFile{}), ""); err != nil {
 			return configFile{}, fmt.Errorf("parse .jigz/config.yaml: %w", err)
 		}
+		if err := checkTimingInts(doc); err != nil {
+			return configFile{}, err
+		}
 	}
 	var file configFile
 	if err := yaml.Unmarshal(raw, &file); err != nil {

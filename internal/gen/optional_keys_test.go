@@ -55,3 +55,60 @@ work:
 		}
 	}
 }
+
+// TestAgentTiming renders the five agent timing keys into every loop of
+// an entry: today's values when unset, verbatim custom values when set.
+// Render runs the loop validation path, so success covers the
+// engine-validation acceptance for custom values.
+func TestAgentTiming(t *testing.T) {
+	p, _, err := ProfileFor("", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const head = `repo: owner/repo
+tracker:
+  kind: github
+  api_key: { from_env: JIG_TRACKER_TOKEN }
+  project: owner/repo
+  in_progress_state: in-progress
+  handoff_state: agent:done
+agents:
+  a: { runtime: claude-code, model: claude-sonnet-5-5 }
+  b: { runtime: claude-code, model: claude-sonnet-5-5 }
+work:
+  w:
+    query_filter: "label:in-progress -label:needs-human"
+    agent: a
+`
+	const rules = `    rules:
+      - { name: one, match: { labels: [agent:one] }, prompt: prompts/build.md }
+      - { name: two, match: { labels: [agent:two] }, prompt: prompts/build.md, agent: b }
+`
+	const defaults = "  turn_timeout_ms: 3600000\n  read_timeout_ms: 120000\n  stall_timeout_ms: 300000\n  stop_grace_ms: 5000\n  max_retry_backoff_ms: 120000\n"
+	cfg, agents := variantFixture(t, head+rules)
+	docs := renderLoops(t, p, cfg, agents)
+	if len(docs) != 2 {
+		t.Fatalf("%d loops, want 2", len(docs))
+	}
+	for name, text := range docs {
+		if !strings.Contains(string(text), defaults) {
+			t.Errorf("%s: default timing block not rendered", name)
+		}
+	}
+	cfg, agents = variantFixture(t, head+
+		"    turn_timeout_ms: 7200000\n"+
+		"    read_timeout_ms: 60000\n"+
+		"    stall_timeout_ms: 900000\n"+
+		"    stop_grace_ms: 10000\n"+
+		"    max_retry_backoff_ms: 60000\n"+rules)
+	docs = renderLoops(t, p, cfg, agents)
+	if len(docs) != 2 {
+		t.Fatalf("%d loops, want 2", len(docs))
+	}
+	const custom = "  turn_timeout_ms: 7200000\n  read_timeout_ms: 60000\n  stall_timeout_ms: 900000\n  stop_grace_ms: 10000\n  max_retry_backoff_ms: 60000\n"
+	for name, text := range docs {
+		if !strings.Contains(string(text), custom) {
+			t.Errorf("%s: custom timing block not rendered verbatim", name)
+		}
+	}
+}
