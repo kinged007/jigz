@@ -123,14 +123,47 @@ func orText(s, fallback string) string {
 	return s
 }
 
+// topAlertMax bounds the top Alerts list of the Operations page; the
+// rest stays reachable on the project page.
+const topAlertMax = 6
+
+// topAlertWindow bounds how old a top-list alert may be. An alert with
+// no parseable occurrence is brand new (the observer has not sighted it
+// yet) and is kept.
+const topAlertWindow = 48 * time.Hour
+
+// opsAlertsNow is the clock for the top-list recency filter, stubbed in
+// tests that use fixed fixture times.
+var opsAlertsNow = time.Now
+
 // opsAlerts collects every alert for the Operations page, errors first,
-// hiding the occurrences the dashboard dismissed. It also returns the
-// dismissed list for the dismissed area of the page.
+// hiding the occurrences the dashboard dismissed. The shown list holds
+// at most topAlertMax alerts from within topAlertWindow. It also returns
+// the dismissed list for the dismissed area of the page.
 func (a *app) opsAlerts(d pageData, projects []opsProject) ([]alert, []dismissedAlert) {
 	out := a.renderAlerts(d, projects, a.dbAlerts(projects))
 	shown, dismissed := a.applyDismissals(out)
 	sort.SliceStable(shown, func(i, j int) bool { return shown[i].Sev == "err" && shown[j].Sev != "err" })
-	return shown, dismissed
+	return filterTopAlerts(shown, opsAlertsNow()), dismissed
+}
+
+// filterTopAlerts keeps the alerts from within topAlertWindow of now,
+// errors-first order preserved, capped at topAlertMax.
+func filterTopAlerts(alerts []alert, now time.Time) []alert {
+	cutoff := now.Add(-topAlertWindow)
+	var out []alert
+	for _, al := range alerts {
+		if al.Occurrence != "" {
+			if t, err := time.Parse(time.RFC3339, al.Occurrence); err == nil && t.Before(cutoff) {
+				continue
+			}
+		}
+		out = append(out, al)
+	}
+	if len(out) > topAlertMax {
+		out = out[:topAlertMax]
+	}
+	return out
 }
 
 // sightedAlerts computes every alert with its dismissal identity, reading
