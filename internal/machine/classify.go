@@ -71,17 +71,17 @@ var BuiltinCrash = regexp.MustCompile(`(?i)\bpanic:|\bfatal error\b|segmentation
 // check runs first.
 var BuiltinTransient = regexp.MustCompile(`(?i)timed? ?out|deadline exceeded|temporar\w+ (?:unavailable|failure|error)|connection (?:reset|refused|aborted|timed out)|network (?:unreachable|error|timed? ?out)|econnreset|econnrefused|etimedout|eai_again|socket hang up|\b50[234]\b|bad gateway|service unavailable`)
 
-// CredentialUnverified matches the engine's own wording for an
+// BuiltinCredentialUnverified matches the engine's own wording for an
 // agent session whose credential check failed, in its raw form and in
 // the sentence form of the run history. The cause that follows is
 // provider specific (a missing virtual key, a refused key), so the
 // wording alone marks the failure as an authentication problem.
 // It is shared with IsUnusable so the two checks cannot drift apart.
-var CredentialUnverified = regexp.MustCompile(`(?i)credential_unverified|could not confirm its credential|credential (?:was )?refused or could not be confirmed`)
+var BuiltinCredentialUnverified = regexp.MustCompile(`(?i)credential_unverified|could not confirm its credential|credential (?:was )?refused or could not be confirmed`)
 
 // Classify names why one attempt failed from its stored error text.
 // Precedence is fixed: usage limit first (as in IsUnusable), then
-// missing model, CLI or version, authentication, crash, transient, and
+// missing model, CLI or version, crash, transient, authentication, and
 // last the engine's credential-unverified wording, so that a crash or
 // network cause named after it still keeps its retry behaviour.
 // Anything matching nothing is unknown and keeps today's retry
@@ -94,13 +94,13 @@ func Classify(text string) FailureClass {
 		return FailureModel
 	case BuiltinCLIVersion.MatchString(text):
 		return FailureCLIVersion
-	case BuiltinUnusable.MatchString(text):
-		return FailureAuth
 	case BuiltinCrash.MatchString(text):
 		return FailureCrash
 	case BuiltinTransient.MatchString(text):
 		return FailureTransient
-	case CredentialUnverified.MatchString(text):
+	case BuiltinUnusable.MatchString(text):
+		return FailureAuth
+	case BuiltinCredentialUnverified.MatchString(text):
 		return FailureAuth
 	}
 	return FailureUnknown

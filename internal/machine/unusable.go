@@ -41,13 +41,13 @@ func IsUnusable(runtime, line string, stderr bool) (string, bool) {
 	if text == "" || BuiltinLimit.MatchString(text) {
 		return "", false
 	}
-	if BuiltinUnusable.MatchString(text) {
-		return text, true
-	}
 	if BuiltinCrash.MatchString(text) || BuiltinTransient.MatchString(text) {
 		return "", false
 	}
-	if CredentialUnverified.MatchString(text) {
+	if BuiltinUnusable.MatchString(text) {
+		return text, true
+	}
+	if BuiltinCredentialUnverified.MatchString(text) {
 		return text, true
 	}
 	return "", false
