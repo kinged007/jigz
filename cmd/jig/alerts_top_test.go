@@ -40,6 +40,22 @@ func TestTopAlertsFiltersOlderThan48h(t *testing.T) {
 	}
 }
 
+// A non-empty occurrence that does not parse as RFC3339 is dropped from
+// the top list; fractional-seconds RFC3339 occurrences follow the 48h
+// window like plain ones.
+func TestTopAlertsDropsUnparseableOccurrence(t *testing.T) {
+	now := time.Now().UTC()
+	in := []alert{
+		{Sev: "warn", Kind: "Odd", Msg: "odd", Key: "odd|", Occurrence: "2026-10-14 09:30:00"},
+		{Sev: "warn", Kind: "FracFresh", Msg: "frac fresh", Key: "fracfresh|", Occurrence: now.Add(-time.Hour - 123*time.Millisecond).UTC().Format(time.RFC3339Nano)},
+		{Sev: "warn", Kind: "FracOld", Msg: "frac old", Key: "fracold|", Occurrence: now.Add(-49*time.Hour - 456*time.Millisecond).UTC().Format(time.RFC3339Nano)},
+	}
+	got := filterTopAlerts(in, now)
+	if len(got) != 1 || got[0].Key != "fracfresh|" {
+		t.Fatalf("top alerts = %+v, want only the fracfresh alert", got)
+	}
+}
+
 // Errors still sort before warnings within the shown alerts, through
 // the full opsAlerts path (sort, recency, cap).
 func TestTopAlertsKeepsErrorsFirst(t *testing.T) {
