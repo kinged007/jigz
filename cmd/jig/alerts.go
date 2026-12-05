@@ -128,8 +128,9 @@ func orText(s, fallback string) string {
 const topAlertMax = 6
 
 // topAlertWindow bounds how old a top-list alert may be. An alert with
-// no parseable occurrence is brand new (the observer has not sighted it
-// yet) and is kept.
+// no occurrence is brand new (the observer has not sighted it yet) and
+// is kept; a non-empty occurrence that does not parse is dropped so a
+// stale alert with an odd timestamp cannot hold a top slot.
 const topAlertWindow = 48 * time.Hour
 
 // opsAlertsNow is the clock for the top-list recency filter, stubbed in
@@ -154,7 +155,8 @@ func filterTopAlerts(alerts []alert, now time.Time) []alert {
 	var out []alert
 	for _, al := range alerts {
 		if al.Occurrence != "" {
-			if t, err := time.Parse(time.RFC3339, al.Occurrence); err == nil && t.Before(cutoff) {
+			t, err := time.Parse(time.RFC3339, al.Occurrence)
+			if err != nil || t.Before(cutoff) {
 				continue
 			}
 		}
