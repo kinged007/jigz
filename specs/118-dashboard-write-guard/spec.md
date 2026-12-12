@@ -1,6 +1,6 @@
 # Feature Specification: Guarded dashboard writes
 
-**Issue**: #118  **Status**: Draft  **Areas**: area:dashboard, area:docs
+**Issue**: #118  **Status**: Clarified  **Areas**: area:dashboard, area:docs
 
 ## User Scenarios and Testing
 
@@ -105,8 +105,7 @@ write still requires the token.
 - **FR-001**: The system MUST bind the dashboard to loopback by default.
   (covers AC-1)
 - **FR-002**: The system MUST refuse at startup to bind a public or wildcard
-  address unless an explicit public-bind opt-in option
-  [NEEDS CLARIFICATION: option name — suggested `--dashboard-public`] is set,
+  address unless the explicit `--dashboard-public` option is set,
   and the refusal error MUST name that option. (covers AC-1)
 - **FR-003**: The system MUST keep starting as today when bound to a
   private-network address (loopback, RFC 1918, link-local, or Tailscale CGNAT
@@ -178,5 +177,4 @@ write still requires the token.
 ## Clarifications
 
 - Q: What is the exact name of the explicit public-bind opt-in option?
-  -> A: Awaiting answer (blocking question asked on the issue; suggested
-  answer below is assumed until answered).
+  -> A: `--dashboard-public`, as the issue's example says (chosen by person).
